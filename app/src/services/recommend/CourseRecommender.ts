@@ -19,15 +19,15 @@ export interface CourseRecommender {
   recommend(request: CourseRequest): Promise<Course>;
   /**
    * 결과 코스의 index 자리(0 = 맨 앞, stops.length = 맨 뒤)에 일정을 하나 끼워 넣는다.
-   * place를 주면 그곳을, 없으면 그 자리에 어울리는 곳을 추천해서 넣는다. 시간표는 다시 계산한다.
+   * place를 주면 그곳을, 없으면 그 자리에 어울리는 곳을 추천해서 넣는다 (category를 주면 그 종류 중에서). 시간표는 다시 계산한다.
    */
-  insertStop(course: Course, index: number, place?: Place): Promise<Course>;
+  insertStop(course: Course, index: number, place?: Place, avoidIds?: string[], category?: PlaceCategory): Promise<Course>;
   /** index 자리에 넣을 만한 곳을 점수 순으로 (category로 종류를 좁힐 수 있음) */
   suggestStops(course: Course, index: number, options?: { category?: PlaceCategory; avoidIds?: string[]; limit?: number }): Promise<StopSuggestion[]>;
   /** 결과 코스에서 index번째 일정을 빼고 시간표를 다시 계산한다. */
   removeStop(course: Course, index: number): Promise<Course>;
-  /** index번째 일정을 다른 곳으로 바꾼다 (place가 없으면 추천) */
-  replaceStop(course: Course, index: number, place?: Place): Promise<Course>;
+  /** index번째 일정을 다른 곳으로 바꾼다 (place가 없으면 추천, category를 주면 그 종류 중에서) */
+  replaceStop(course: Course, index: number, place?: Place, category?: PlaceCategory): Promise<Course>;
   /** index번째 일정의 도착 시각을 고정하거나(분), undefined로 고정을 푼다 */
   setStopTime(course: Course, index: number, minute: number | undefined): Promise<Course>;
 }

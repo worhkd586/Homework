@@ -11,6 +11,7 @@ import Photo from '../ui/Photo';
 import type { DateLog, Verdict } from '../lib/savedCourses';
 import PlaceSuggestionList from '../ui/PlaceSuggestionList';
 import { popularityLabel } from '../services/recommend/RuleBasedRecommender';
+import PlaceMap from '../ui/map/PlaceMap';
 
 interface Props {
   options: Course[];
@@ -48,6 +49,8 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
   const [query, setQuery] = useState('');
   const [places, setPlaces] = useState<Place[]>([]);
   const [busy, setBusy] = useState(false);
+  /** 코스 동선 지도 펼침 */
+  const [showMap, setShowMap] = useState(true);
   /** 맨 아래 '이 동네 추천 장소' 목록: 끝까지 내릴 때마다 1씩 올라서 더 보여 준다 */
   const [moreTick, setMoreTick] = useState(0);
   const nearEnd = useRef(false);
@@ -101,7 +104,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
         {busy ? (
           <ActivityIndicator color={colors.accent} />
         ) : (
-          <PlaceSuggestionList course={course} index={index} mode="add" onPick={(p) => run(() => recommender.insertStop(course, index, p))} onClose={() => setPanel(null)} />
+          <PlaceSuggestionList course={course} index={index} mode="add" onPick={(p, category) => run(() => recommender.insertStop(course, index, p, [], category))} onClose={() => setPanel(null)} />
         )}
       </View>
     ) : (
@@ -158,7 +161,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
     }
     return (
       <View style={{ marginTop: 10 }}>
-        <PlaceSuggestionList course={course} index={index} mode="replace" onPick={(p) => run(() => recommender.replaceStop(course, index, p))} onClose={() => setPanel(null)} />
+        <PlaceSuggestionList course={course} index={index} mode="replace" onPick={(p, category) => run(() => recommender.replaceStop(course, index, p, category))} onClose={() => setPanel(null)} />
       </View>
     );
   };
@@ -204,13 +207,37 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
         </Text>
         {note && <Text style={styles.note}>{note}</Text>}
 
+        {course.stops.length > 0 && (
+          <View style={{ marginTop: 14 }}>
+            {showMap ? (
+              <PlaceMap
+                pins={course.stops.map((st, i) => ({ id: st.place.id, location: st.place.location, label: String(i + 1), tone: 'stop', title: `${i + 1}. ${st.place.name}` }))}
+                route={course.stops.map((st) => st.place.location)}
+                onPressPin={(id) => {
+                  const i = course.stops.findIndex((st) => st.place.id === id);
+                  if (i >= 0) open({ kind: 'edit', index: i });
+                }}
+              >
+                <Pressable accessibilityRole="button" onPress={() => setShowMap(false)} hitSlop={6} style={styles.mapFold} accessibilityLabel="코스 지도 접기">
+                  <Text style={styles.mapFoldText}>지도 접기</Text>
+                </Pressable>
+              </PlaceMap>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => setShowMap(true)} style={styles.mapOpen} accessibilityLabel="코스 지도 보기">
+                <Text style={styles.mapOpenText}>코스 지도 보기</Text>
+                <Text style={styles.mapOpenText}>›</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
         {course.warnings.map((w, i) => (
           <View key={i} style={styles.warning}>
             <Text style={styles.warningText}>{w.message}</Text>
           </View>
         ))}
 
-        <View style={{ marginTop: 20 }} onLayout={(e) => (listY.current = e.nativeEvent.layout.y)}>
+        <View style={{ marginTop: 16 }} onLayout={(e) => (listY.current = e.nativeEvent.layout.y)}>
           {course.stops.length === 0 && (
             <>
               <Text style={styles.muted}>일정이 모두 비었어요. 새로 추가해 보세요.</Text>
@@ -361,6 +388,10 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
 }
 
 const styles = StyleSheet.create({
+  mapFold: { position: 'absolute', top: 8, right: 8, minHeight: 32, paddingHorizontal: 12, justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.onAccent },
+  mapFoldText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  mapOpen: { minHeight: 44, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 10, borderWidth: 1, borderColor: colors.line },
+  mapOpenText: { color: colors.text, fontSize: 14, fontWeight: '700' },
   desc: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6 },
   cardBody: { padding: 16 },
   stopPhoto: { width: '100%', aspectRatio: 16 / 9 },
