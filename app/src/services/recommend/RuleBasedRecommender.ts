@@ -36,7 +36,7 @@ const ALTERNATES: Partial<Record<PlaceCategory, PlaceCategory[]>> = {
   bar: ['walk'],
 };
 
-type Item =
+export type Item =
   | { kind: 'pin'; pin: PinnedPlace }
   | { kind: 'fill'; category: PlaceCategory };
 
@@ -148,9 +148,14 @@ export class RuleBasedRecommender implements CourseRecommender {
       // 꼭 갈 곳이 넘치면 채움 일정을, 식사·카페 같은 주요 일정이 넘치면 산책·쇼핑을 먼저 뺀다
       let drop = -1;
       if (pinOverflow || mainOverflow) drop = items.findLastIndex(isLight);
+      if (drop < 0 && pinOverflow) drop = items.findLastIndex((it) => it.kind === 'fill' && !wishedCats.has(it.category) && it.category !== 'restaurant');
       if (drop < 0 && pinOverflow) drop = items.findLastIndex((it) => it.kind === 'fill' && !wishedCats.has(it.category));
       if (drop < 0 && pinOverflow) drop = items.map((it) => it.kind).lastIndexOf('fill');
       if (drop < 0) break;
+      const gone = items[drop];
+      if (pinOverflow && gone.kind === 'fill' && gone.category === 'restaurant' && !warnings.some((w) => w.kind === 'dropped')) {
+        warnings.push({ kind: 'dropped', message: '꼭 갈 곳을 모두 넣느라 식사 자리가 빠졌어요. 한 곳을 빼거나 시간을 늘려 보세요.' });
+      }
       items = items.filter((_, i) => i !== drop);
       segments = distribute(items, fixedPins, request.startMinute, request.endMinute);
     }
@@ -161,8 +166,19 @@ export class RuleBasedRecommender implements CourseRecommender {
       }
     }
 
+    // 꼭 갈 곳이 여러 개면, 구간마다 영업시간·식사 시각·동선이 가장 자연스러운 순서로 다시 놓는다.
+    const pinTravel = new Map<string, number>();
+    const located = request.pins.map((p) => p.place);
+    for (const a of located)
+      for (const b of located)
+        if (a.id !== b.id) pinTravel.set(`${a.id}>${b.id}`, (await this.routes.estimateTravel(a.location, b.location, mode)).minutes);
     const sequence: Item[] = [];
     segments.buckets.forEach((bucket, i) => {
+      const from = i === 0 ? request.startMinute : fixedPins[i - 1].fixedMinute! + stayOf(fixedPins[i - 1].place);
+      const to = i < fixedPins.length ? fixedPins[i].fixedMinute! : request.endMinute;
+      const before = i === 0 ? undefined : fixedPins[i - 1].place;
+      const after = i < fixedPins.length ? fixedPins[i].place : undefined;
+      if (bucket.some((it) => it.kind === 'pin')) bucket = bestOrder(bucket, from, to, before, after, pinTravel);
       sequence.push(...bucket);
       if (i < fixedPins.length) sequence.push({ kind: 'pin', pin: fixedPins[i] });
     });
@@ -288,11 +304,17 @@ export class RuleBasedRecommender implements CourseRecommender {
       scheduleWarnings = [];
       stops = schedule(planned, legs, request, scheduleWarnings);
       const overEnd = stops.length > 0 && stops[stops.length - 1].leaveMinute > request.endMinute;
-      if (!overEnd) break;
-      const droppable = (p: Planned) => !p.pin && !wishedCats.has(p.place.category);
-      let drop = planned.findLastIndex((p) => droppable(p) && LIGHT.includes(p.place.category));
+      // 시간 고정 일정 앞이 꽉 차서 제시각에 못 가면, 그 앞 구간에서 하나 뺀다
+      const late = stops.findIndex((s, i) => i > 0 && s.fixedTime && stops[i - 1].leaveMinute + legs[i - 1].travel.minutes > s.arriveMinute);
+      if (!overEnd && late < 0) break;
+      const upTo = late >= 0 ? late : planned.length;
+      let from = 0;
+      if (late >= 0) for (let i = late - 1; i >= 0; i--) if (planned[i].pin?.fixedMinute !== undefined) { from = i + 1; break; }
+      const inRange = (i: number) => i >= from && i < upTo;
+      const droppable = (p: Planned, i: number) => inRange(i) && !p.pin && !wishedCats.has(p.place.category);
+      let drop = planned.findLastIndex((p, i) => droppable(p, i) && LIGHT.includes(p.place.category));
       if (drop < 0) drop = planned.findLastIndex(droppable);
-      if (drop < 0) drop = planned.findLastIndex((p) => !p.pin);
+      if (drop < 0) drop = planned.findLastIndex((p, i) => inRange(i) && !p.pin);
       if (drop < 0) break;
       planned.splice(drop, 1);
     }
@@ -538,6 +560,70 @@ function distribute(items: Item[], fixedPins: PinnedPlace[], start: number, end:
     cursor += itemStay(item) + TRAVEL_BUFFER;
   }
   return { buckets, overflow };
+}
+
+const MEAL_TIMES: Array<[number, number]> = [
+  [11 * 60, 13 * 60 + 30],
+  [17 * 60, 20 * 60],
+];
+
+/**
+ * 한 구간(시간 고정 일정 사이) 안의 일정 순서를 고른다. 꼭 갈 곳이 여럿일 때만 쓴다.
+ * 가능한 순서를 모두 따져서 (8개까지) 다음이 가장 적은 순서를 쓴다:
+ * 문 닫은 시각에 도착, 식사 시각이 아닌 식사, 18시 전 술, 늦은 전시·체험, 같은 종류 연달아,
+ * 꼭 갈 곳 사이 이동시간, 구간 끝을 넘기는 시간, 원래 흐름에서 많이 벗어나는 것.
+ */
+export function bestOrder(
+  items: Item[],
+  from: number,
+  to: number,
+  before: Place | undefined,
+  after: Place | undefined,
+  travel: Map<string, number>,
+): Item[] {
+  if (items.length < 2 || items.length > 8) return items;
+  const placeOf = (it: Item) => (it.kind === 'pin' ? it.pin.place : undefined);
+  const categoryOf = (it: Item) => (it.kind === 'pin' ? it.pin.place.category : it.category);
+  const hop = (a: Place | undefined, b: Place | undefined) => (a && b ? (travel.get(`${a.id}>${b.id}`) ?? TRAVEL_BUFFER) : TRAVEL_BUFFER);
+  const cost = (order: number[]) => {
+    let total = 0;
+    let clock = from;
+    let prev: Place | undefined = before;
+    let prevCat: PlaceCategory | undefined = before?.category;
+    order.forEach((idx, pos) => {
+      const it = items[idx];
+      const place = placeOf(it);
+      const cat = categoryOf(it);
+      const move = prev || pos > 0 ? hop(prev, place) : 0;
+      if (prev && place) total += move * 0.6;
+      clock += move;
+      const stay = itemStay(it);
+      if (place && !isOpenDuring(place, clock, clock + minStay(stay))) total += 100;
+      if (cat === 'restaurant' && !MEAL_TIMES.some(([a, b]) => clock >= a && clock <= b)) total += 30;
+      if (cat === 'bar' && clock < 18 * 60) total += 40;
+      if ((cat === 'culture' || cat === 'activity') && clock > 18 * 60) total += 10;
+      if (prevCat === cat) total += 20;
+      total += Math.abs(idx - pos) * 2;
+      clock += stay;
+      prev = place;
+      prevCat = cat;
+    });
+    clock += after ? hop(prev, after) : 0;
+    total += Math.max(0, clock - to) * 2;
+    return total;
+  };
+  let best = items.map((_, i) => i);
+  let bestCost = cost(best);
+  const permute = (rest: number[], acc: number[]) => {
+    if (!rest.length) {
+      const c = cost(acc);
+      if (c < bestCost) [best, bestCost] = [[...acc], c];
+      return;
+    }
+    rest.forEach((x, i) => permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...acc, x]));
+  };
+  permute(best, []);
+  return best.map((i) => items[i]);
 }
 
 /** 시간표는 30분 단위(:00 / :30)로 맞춘다 */

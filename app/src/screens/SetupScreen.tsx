@@ -40,6 +40,9 @@ function shortDate(iso: string): string {
   return `${m}/${d} (${WEEKDAYS[new Date(y, m - 1, d).getDay()]})`;
 }
 
+/** 꼭 갈 곳은 이만큼까지 (그 이상은 하루 코스에 다 못 넣는다) */
+const MAX_MUST_GO = 5;
+
 /** 한 화면에서 끝나는 코스 만들기: 기분 → 지역(추천 가능) → 시간대 → (선택) 꼭 갈 곳 → 코스 3개 보기 */
 interface Props {
   saved: SavedCourse[];
@@ -70,7 +73,8 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
   /** 범위 고르기 중: 시작만 찍고 끝을 기다리는 중이면 true */
   const [pickingEnd, setPickingEnd] = useState(false);
   const [places, setPlaces] = useState<Place[]>([]);
-  const [mustGo, setMustGo] = useState<PinnedPlace | null>(null);
+  /** 꼭 갈 곳: 여러 곳, 각각 시간 고정은 선택 */
+  const [mustGos, setMustGos] = useState<PinnedPlace[]>([]);
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -107,12 +111,18 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
   }, [regionId, group]);
 
   useEffect(() => {
-    setMustGo(null);
+    setMustGos([]);
     setPicking(false);
     if (regionId && regionId !== AUTO) placeProvider.listPlaces(regionId).then(setPlaces).catch(() => setPlaces([]));
   }, [regionId]);
 
-  const filtered = useMemo(() => places.filter((p) => !query || p.name.includes(query) || p.description.includes(query)), [places, query]);
+  const filtered = useMemo(
+    () => places.filter((p) => !mustGos.some((m) => m.place.id === p.id) && (!query || p.name.includes(query) || p.description.includes(query))),
+    [places, query, mustGos],
+  );
+
+  const updatePin = (id: string, next: PinnedPlace | null) =>
+    setMustGos((list) => (next ? list.map((m) => (m.place.id === id ? next : m)) : list.filter((m) => m.place.id !== id)));
 
   // 시간 고정용 선택지: 시간대 안에서 30분 간격
   const timeOptions = useMemo(() => {
@@ -143,7 +153,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
   function changeRange(start: number, end: number) {
     setRange({ start, end });
     // 꼭 갈 곳의 고정 시각이 범위 밖으로 나가면 고정을 푼다
-    if (mustGo?.fixedMinute !== undefined && (mustGo.fixedMinute < start || mustGo.fixedMinute > end - 60)) setMustGo({ place: mustGo.place });
+    setMustGos((list) => list.map((m) => (m.fixedMinute !== undefined && (m.fixedMinute < start || m.fixedMinute > end - 60) ? { place: m.place } : m)));
   }
 
   function pickSlot(id: TimeSlotId) {
@@ -190,7 +200,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           date: today(), // 기기 시간 기준 (UTC로 하면 아침 9시 전엔 어제 날짜가 된다)
           startMinute: range.start,
           endMinute: range.end,
-          pins: mustGo ? [mustGo] : [],
+          pins: mustGos,
           prefs,
           travel,
           ...placeVerdicts(saved),
@@ -432,62 +442,87 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
         </Text>
         {!regionId || regionId === AUTO ? (
           <Text style={styles.muted}>{regionId === AUTO ? '지역을 직접 고르면 꼭 갈 곳을 넣을 수 있어요.' : '지역을 먼저 골라 주세요.'}</Text>
-        ) : mustGo ? (
-          <View style={[styles.card, styles.selected]}>
-            <View style={styles.between}>
-              <Text style={styles.tileTitle}>
-                {CATEGORY_EMOJI[mustGo.place.category]} {mustGo.place.name}
-              </Text>
-              <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setMustGo(null)} accessibilityLabel={`${mustGo.place.name} 빼기`}>
-                <Text style={styles.muted}>✕</Text>
-              </Pressable>
-            </View>
-            <View style={[styles.between, { marginTop: 12 }]}>
-              <Text style={styles.text}>시간이 정해져 있어요 (예약 등)</Text>
-              <Switch
-                value={mustGo.fixedMinute !== undefined}
-                onValueChange={(on) => setMustGo({ place: mustGo.place, fixedMinute: on ? timeOptions[Math.min(4, timeOptions.length - 1)] : undefined })}
-                trackColor={{ true: colors.accent, false: colors.line }}
-                thumbColor={colors.onAccent}
-              />
-            </View>
-            {mustGo.fixedMinute !== undefined && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                {timeOptions.map((m) => (
-                  <Pressable accessibilityRole="button" key={m} style={[styles.chip, mustGo.fixedMinute === m && styles.chipOn]} onPress={() => setMustGo({ ...mustGo, fixedMinute: m })}>
-                    <Text style={[styles.text, mustGo.fixedMinute === m && styles.chipOnText]}>{formatMinute(m)}</Text>
+        ) : (
+          <View style={{ gap: 10 }}>
+            {mustGos.map((pin, n) => {
+              const taken = new Set(mustGos.filter((m) => m !== pin && m.fixedMinute !== undefined).map((m) => m.fixedMinute));
+              const firstFree = timeOptions.find((m, k) => k >= Math.min(4, timeOptions.length - 1) && !taken.has(m)) ?? timeOptions.find((m) => !taken.has(m));
+              return (
+                <View key={pin.place.id} style={[styles.card, styles.selected]}>
+                  <View style={styles.between}>
+                    <Text style={[styles.tileTitle, { flex: 1 }]} numberOfLines={1}>
+                      {mustGos.length > 1 ? `${n + 1}. ` : ''}
+                      {CATEGORY_EMOJI[pin.place.category]} {pin.place.name}
+                    </Text>
+                    <Pressable accessibilityRole="button" hitSlop={12} onPress={() => updatePin(pin.place.id, null)} accessibilityLabel={`${pin.place.name} 빼기`}>
+                      <Text style={styles.muted}>✕</Text>
+                    </Pressable>
+                  </View>
+                  <View style={[styles.between, { marginTop: 12 }]}>
+                    <Text style={styles.text}>시간이 정해져 있어요 (예약 등)</Text>
+                    <Switch
+                      value={pin.fixedMinute !== undefined}
+                      onValueChange={(on) => updatePin(pin.place.id, { place: pin.place, fixedMinute: on ? firstFree : undefined })}
+                      trackColor={{ true: colors.accent, false: colors.line }}
+                      thumbColor={colors.onAccent}
+                      accessibilityLabel={`${pin.place.name} 시간 고정`}
+                    />
+                  </View>
+                  {pin.fixedMinute !== undefined && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      {timeOptions.map((m) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          key={m}
+                          disabled={taken.has(m)}
+                          style={[styles.chip, pin.fixedMinute === m && styles.chipOn, taken.has(m) && { opacity: 0.35 }]}
+                          onPress={() => updatePin(pin.place.id, { ...pin, fixedMinute: m })}
+                        >
+                          <Text style={[styles.text, pin.fixedMinute === m && styles.chipOnText]}>{formatMinute(m)}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  )}
+                </View>
+              );
+            })}
+            {mustGos.length > 1 && <Text style={styles.small}>시간을 안 정한 곳은 영업시간·식사 시각·동선에 맞춰 순서를 정해요.</Text>}
+            {picking ? (
+              <View>
+                <View style={styles.between}>
+                  <TextInput style={[styles.input, { flex: 1 }]} placeholder="장소 이름 검색" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} autoFocus />
+                  <Pressable accessibilityRole="button" hitSlop={12} style={{ paddingLeft: 12 }} onPress={() => { setPicking(false); setQuery(''); }}>
+                    <Text style={styles.muted}>닫기</Text>
+                  </Pressable>
+                </View>
+                {filtered.map((p) => (
+                  <Pressable accessibilityRole="button"
+                    key={p.id}
+                    style={styles.placeRow}
+                    onPress={() => {
+                      setMustGos((list) => [...list, { place: p }]);
+                      setPicking(false);
+                      setQuery('');
+                    }}
+                  >
+                    <PlacePhoto place={p} size={40} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.tileTitle}>{p.name}</Text>
+                      <Text style={styles.small} numberOfLines={1}>
+                        {CATEGORY_LABEL[p.category]} · {popularityLabel(p)} · {p.description}
+                      </Text>
+                    </View>
                   </Pressable>
                 ))}
-              </ScrollView>
+              </View>
+            ) : mustGos.length < MAX_MUST_GO ? (
+              <Pressable accessibilityRole="button" style={styles.card} onPress={() => setPicking(true)}>
+                <Text style={[styles.text, { textAlign: 'center' }]}>{mustGos.length ? '+ 한 곳 더 추가' : '+ 장소 추가'}</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.small}>꼭 갈 곳은 {MAX_MUST_GO}곳까지 넣을 수 있어요.</Text>
             )}
           </View>
-        ) : picking ? (
-          <View>
-            <TextInput style={styles.input} placeholder="장소 이름 검색" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} />
-            {filtered.map((p) => (
-              <Pressable accessibilityRole="button"
-                key={p.id}
-                style={styles.placeRow}
-                onPress={() => {
-                  setMustGo({ place: p });
-                  setPicking(false);
-                  setQuery('');
-                }}
-              >
-                <PlacePhoto place={p} size={40} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.tileTitle}>{p.name}</Text>
-                  <Text style={styles.small} numberOfLines={1}>
-                    {CATEGORY_LABEL[p.category]} · {popularityLabel(p)} · {p.description}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          <Pressable accessibilityRole="button" style={styles.card} onPress={() => setPicking(true)}>
-            <Text style={[styles.text, { textAlign: 'center' }]}>+ 장소 추가</Text>
-          </Pressable>
         )}
       </ScrollView>
 

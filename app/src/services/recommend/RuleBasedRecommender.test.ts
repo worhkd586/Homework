@@ -332,3 +332,70 @@ describe('popularityPoints', () => {
     expect(popularityPoints({ ...base, reviewCount: undefined, rating: 4.5 })).toBe(90);
   });
 });
+
+describe('several must-visit places', () => {
+  const recommender = new RuleBasedRecommender(new MockPlaceProvider(), new StraightLineRouteProvider());
+  const req = (pins: CourseRequest['pins']): CourseRequest => ({
+    regionId: 'seongsu', slotId: 'afternoon', date: '2026-11-21', startMinute: 12 * 60, endMinute: 21 * 60, pins, preferences: [],
+  });
+
+  it('keeps every pin and orders them by opening hours and meal times', async () => {
+    // 일부러 이상한 순서로 넣는다: 저녁 고깃집, 18시 여는 와인바가 앞에
+    const names = ['언더스탠드 와인바', '성수 화로구이', '붉은벽돌 파스타', '성수 갤러리 1층', '팝업 거리'];
+    const course = await recommender.recommend(req(names.map((n) => ({ place: byName(n) }))));
+    const order = course.stops.map((s) => s.place.name);
+    for (const n of names) expect(order).toContain(n);
+    expect(course.warnings.filter((w) => w.kind === 'closed')).toEqual([]);
+    expect(order.indexOf('붉은벽돌 파스타')).toBeLessThan(order.indexOf('성수 화로구이'));
+    expect(order.indexOf('성수 화로구이')).toBeLessThan(order.indexOf('언더스탠드 와인바'));
+    const bar = course.stops.find((s) => s.place.name === '언더스탠드 와인바')!;
+    expect(bar.arriveMinute).toBeGreaterThanOrEqual(18 * 60);
+  });
+
+  it('mixes a time-fixed pin with free pins around it', async () => {
+    const course = await recommender.recommend(
+      req([{ place: byName('언더스탠드 와인바') }, { place: byName('향수 공방 성수'), fixedMinute: 15 * 60 }, { place: byName('로스터리 창고') }]),
+    );
+    const workshop = course.stops.find((s) => s.place.name === '향수 공방 성수')!;
+    expect(workshop.arriveMinute).toBe(15 * 60);
+    expect(workshop.fixedTime).toBe(true);
+    const bar = course.stops.find((s) => s.place.name === '언더스탠드 와인바')!;
+    expect(bar.arriveMinute).toBeGreaterThanOrEqual(18 * 60);
+    expect(course.stops.some((s) => s.place.name === '로스터리 창고')).toBe(true);
+    for (let i = 1; i < course.stops.length; i++) {
+      expect(course.stops[i].arriveMinute).toBeGreaterThanOrEqual(course.stops[i - 1].leaveMinute + course.legs[i - 1].travel.minutes);
+    }
+  });
+});
+
+describe('bestOrder', () => {
+  it('puts a far-away pin where it costs the least travel', async () => {
+    const { bestOrder } = await import('./RuleBasedRecommender');
+    const a = byName('팝업 거리');
+    const b = byName('로스터리 창고');
+    const c = byName('서울숲 산책길');
+    const travel = new Map<string, number>();
+    const set = (x: Place, y: Place, m: number) => (travel.set(`${x.id}>${y.id}`, m), travel.set(`${y.id}>${x.id}`, m));
+    set(a, b, 5);
+    set(b, c, 40);
+    set(a, c, 10);
+    // a-b-c (45분) 보다 b-a-c (15분)이 낫다
+    const out = bestOrder([b, c, a].map((place) => ({ kind: 'pin' as const, pin: { place } })), 13 * 60, 20 * 60, undefined, undefined, travel);
+    const names = out.map((it) => (it.kind === 'pin' ? it.pin.place.name : ''));
+    expect(names.indexOf('서울숲 산책길')).not.toBe(1);
+    expect([names[0], names[2]]).toContain('서울숲 산책길');
+  });
+});
+
+describe('too many must-visit places', () => {
+  it('says so when a meal had to make room for the pins', async () => {
+    const recommender = new RuleBasedRecommender(new MockPlaceProvider(), new StraightLineRouteProvider());
+    const course = await recommender.recommend({
+      regionId: 'seongsu', slotId: 'evening', date: '2026-11-21', startMinute: 17 * 60, endMinute: 22 * 60, preferences: [],
+      flow: ['restaurant', 'cafe', 'walk', 'bar'],
+      pins: [{ place: byName('언더스탠드 와인바'), fixedMinute: 19 * 60 }, { place: byName('로스터리 창고') }, { place: byName('서울숲 산책길') }, { place: byName('향수 공방 성수') }],
+    });
+    for (const n of ['언더스탠드 와인바', '로스터리 창고', '서울숲 산책길', '향수 공방 성수']) expect(course.stops.some((s) => s.place.name === n)).toBe(true);
+    if (!course.stops.some((s) => s.place.category === 'restaurant')) expect(course.warnings.some((w) => w.kind === 'dropped')).toBe(true);
+  });
+});
