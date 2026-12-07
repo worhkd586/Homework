@@ -118,14 +118,14 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
         </View>
       )}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: inline ? 0 : 10 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: inline ? 12 : 10 }}>
         <Pressable style={[styles.chip, !category && styles.chipOn]} onPress={() => setCategory(undefined)}>
           <Text style={[styles.chipText, !category && styles.chipTextOn]}>전체</Text>
         </Pressable>
         {CATEGORIES.map((c) => (
           <Pressable key={c} style={[styles.chip, category === c && styles.chipOn]} onPress={() => setCategory(c)}>
             <Text style={[styles.chipText, category === c && styles.chipTextOn]}>
-              {CATEGORY_EMOJI[c]} {CATEGORY_LABEL[c]}
+              {CATEGORY_LABEL[c]}
             </Text>
           </Pressable>
         ))}

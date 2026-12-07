@@ -32,6 +32,13 @@ const COLLAPSED_REGIONS = 7;
 const GRID_COLUMNS = 5;
 /** 범위 끝의 자정은 00:00 대신 24:00으로 */
 const clock = (m: number) => (m === 24 * 60 ? '24:00' : formatMinute(m));
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+/** '2026-12-07' → '12/7 (월)' */
+function shortDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return `${m}/${d} (${WEEKDAYS[new Date(y, m - 1, d).getDay()]})`;
+}
 
 /** 한 화면에서 끝나는 코스 만들기: 기분 → 지역(추천 가능) → 시간대 → (선택) 꼭 갈 곳 → 코스 3개 보기 */
 interface Props {
@@ -203,13 +210,14 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.brand}>● 오늘어디가 · COURSE CURATION</Text>
+        <Text style={styles.brand}>오늘어디가</Text>
         <Text style={styles.title}>어떤 데이트를 할까요?</Text>
         <Text style={styles.subtitle}>하고 싶은 거·지역·시간만 고르면 코스를 짜 드려요.</Text>
 
         {hasCurrent && (
-          <Pressable style={[styles.card, styles.resume]} onPress={onResume}>
-            <Text style={styles.text}>‹ 보던 코스로 돌아가기</Text>
+          <Pressable style={[styles.savedRow, styles.resume]} onPress={onResume} accessibilityRole="button">
+            <Text style={[styles.tileTitle, { flex: 1 }]}>보던 코스로 돌아가기</Text>
+            <Text style={styles.chevron}>›</Text>
           </Pressable>
         )}
 
@@ -227,18 +235,18 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
                     </Text>
                     {item.log ? (
                       <Text style={styles.small} numberOfLines={1}>
-                        📒 {item.log.visitedOn.slice(5).replace('-', '/')} 다녀옴 · 👍 {Object.values(item.log.ratings).filter((v) => v === 'good').length} · 👎{' '}
+                        {shortDate(item.log.visitedOn)} 다녀옴 · 👍 {Object.values(item.log.ratings).filter((v) => v === 'good').length} · 👎{' '}
                         {Object.values(item.log.ratings).filter((v) => v === 'bad').length}
                         {item.log.memo ? ` · ${item.log.memo}` : ''}
                       </Text>
                     ) : (
                       <Text style={styles.small} numberOfLines={1}>
-                        {c.request.date} · {first ? formatMinute(first.arriveMinute) : '--:--'} 시작 · {c.stops.length}곳 · 탭해서 수정
+                        {shortDate(c.request.date)} · {first ? formatMinute(first.arriveMinute) : '--:--'} 시작 · {c.stops.length}곳
                       </Text>
                     )}
                   </View>
-                  <Pressable hitSlop={10} onPress={() => onDeleteSaved(item.id)} accessibilityLabel={`${c.title} 삭제`}>
-                    <Text style={styles.muted}>✕</Text>
+                  <Pressable style={styles.iconButton} onPress={() => onDeleteSaved(item.id)} accessibilityLabel={`${c.title} 삭제`}>
+                    <Text style={styles.iconButtonText}>✕</Text>
                   </Pressable>
                 </Pressable>
               );
@@ -258,7 +266,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
             returnKeyType="done"
           />
           <Pressable style={[styles.wishButton, !wish.trim() && styles.wishButtonOff]} onPress={addWish} disabled={!wish.trim()}>
-            <Text style={styles.buttonTextSmall}>추가</Text>
+            <Text style={[styles.buttonTextSmall, !wish.trim() && styles.wishButtonTextOff]}>추가</Text>
           </Pressable>
         </View>
         <View style={styles.chips}>
@@ -477,15 +485,26 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           </Pressable>
         )}
 
-        {error && <Text style={[styles.small, { color: colors.accent, marginTop: 12 }]}>{error}</Text>}
+        {error && (
+          <View style={styles.errorBox} accessibilityRole="alert">
+            <Text style={styles.errorTitle}>코스를 만들지 못했어요</Text>
+            <Text style={styles.errorText}>잠시 후 다시 눌러 주세요. 계속 안 되면 지역이나 시간을 바꿔 보세요.</Text>
+            <Text style={styles.errorDetail} numberOfLines={2}>
+              {error}
+            </Text>
+          </View>
+        )}
       </ScrollView>
 
       <SafeAreaView edges={['bottom']} style={styles.footer}>
-        <Pressable style={[styles.button, !ready && styles.buttonOff]} disabled={!ready} onPress={makeCourses}>
+        <Pressable style={[styles.button, !ready && !loading && styles.buttonOff]} disabled={!ready} onPress={makeCourses} accessibilityRole="button" accessibilityState={{ disabled: !ready, busy: loading }}>
           {loading ? (
-            <ActivityIndicator color={colors.onAccent} />
+            <View style={styles.loadingRow}>
+              <ActivityIndicator color={colors.onAccent} />
+              <Text style={styles.buttonText}>코스 짜는 중…</Text>
+            </View>
           ) : (
-            <Text style={styles.buttonText}>{!regionId ? '지역을 골라 주세요' : pickingEnd ? '끝 시간을 골라 주세요' : '✨ 코스 3개 추천받기'}</Text>
+            <Text style={[styles.buttonText, !ready && styles.buttonTextOff]}>{!regionId ? '지역을 골라 주세요' : pickingEnd ? '끝 시간을 골라 주세요' : '코스 추천받기'}</Text>
           )}
         </Pressable>
       </SafeAreaView>
@@ -503,7 +522,7 @@ const styles = StyleSheet.create({
   regionCard: { width: '48%', flexGrow: 1, aspectRatio: 4 / 3, borderRadius: radius.card, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 },
-  brand: { fontSize: 12, fontWeight: '800', color: colors.accentStrong, letterSpacing: 1 },
+  brand: { fontSize: 15, fontWeight: '900', color: colors.accentStrong, letterSpacing: -0.3 },
   title: { fontSize: 28, fontWeight: '800', color: colors.text, letterSpacing: -0.8, marginTop: 8 },
   subtitle: { color: colors.muted, fontSize: 15, marginTop: 6 },
   h2: { fontSize: 19, fontWeight: '800', color: colors.text, letterSpacing: -0.3, marginTop: 36, marginBottom: 14 },
@@ -538,13 +557,23 @@ const styles = StyleSheet.create({
   input: { backgroundColor: colors.surface, color: colors.text, borderRadius: 10, paddingHorizontal: 14, minHeight: 44, paddingVertical: 10, fontSize: 15, marginBottom: 8 },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   resume: { marginTop: 16 },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: radius.tile, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, marginBottom: 8 },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, minHeight: 64, borderRadius: radius.tile, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, marginBottom: 8 },
   wishRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   wishButton: { backgroundColor: colors.text, borderRadius: 10, paddingHorizontal: 18, minHeight: 44, justifyContent: 'center' },
-  wishButtonOff: { backgroundColor: colors.disabled },
+  wishButtonOff: { backgroundColor: colors.surface },
+  wishButtonTextOff: { color: colors.disabled },
+  chevron: { color: colors.muted, fontSize: 22, lineHeight: 24 },
+  iconButton: { width: 44, height: 44, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
+  iconButtonText: { color: colors.muted, fontSize: 15 },
+  errorBox: { marginTop: 24, padding: 14, borderRadius: radius.card, backgroundColor: colors.pink },
+  errorTitle: { color: colors.onPink, fontSize: 15, fontWeight: '800' },
+  errorText: { color: colors.onPink, fontSize: 14, marginTop: 4, lineHeight: 20 },
+  errorDetail: { color: colors.muted, fontSize: 12, marginTop: 6 },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  buttonTextOff: { color: '#ffffff' },
   buttonTextSmall: { color: colors.onAccent, fontSize: 15, fontWeight: '700' },
   footer: { paddingHorizontal: 20, paddingTop: 10, backgroundColor: colors.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  button: { backgroundColor: colors.text, borderRadius: 12, paddingVertical: 17, alignItems: 'center', marginBottom: 8 },
+  button: { backgroundColor: colors.accentStrong, borderRadius: 12, minHeight: 56, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
   buttonOff: { backgroundColor: colors.disabled },
   buttonText: { color: colors.onAccent, fontSize: 17, fontWeight: '800' },
 });
