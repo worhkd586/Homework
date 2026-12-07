@@ -259,7 +259,8 @@ export class RuleBasedRecommender implements CourseRecommender {
       }
       used.add(best.place.id);
       const prefs = best.place.tags.filter((t) => request.preferences.includes(t));
-      const parts = [`${CATEGORY_LABEL[best.place.category]} · ${popularityLabel(best.place)}`];
+      const label = popularityLabel(best.place);
+      const parts = [label === CATEGORY_LABEL[best.place.category] ? label : `${CATEGORY_LABEL[best.place.category]} · ${label}`];
       if (liked.has(best.place.id)) parts.push('💜 전에 좋았던 곳');
       if (isFlagship(best.place)) parts.push('대표 명소');
       else parts.push(...dateFit(best.place, request.prefs).reasons);
