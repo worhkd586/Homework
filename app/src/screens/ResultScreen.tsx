@@ -209,7 +209,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
 
         {course.stops.length > 0 && (
           <View style={{ marginTop: 14 }}>
-            {showMap && (
+            {showMap ? (
               <PlaceMap
                 pins={course.stops.map((st, i) => ({ id: st.place.id, location: st.place.location, label: String(i + 1), tone: 'stop', title: `${i + 1}. ${st.place.name}` }))}
                 route={course.stops.map((st) => st.place.location)}
@@ -217,11 +217,17 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
                   const i = course.stops.findIndex((st) => st.place.id === id);
                   if (i >= 0) open({ kind: 'edit', index: i });
                 }}
-              />
+              >
+                <Pressable accessibilityRole="button" onPress={() => setShowMap(false)} hitSlop={6} style={styles.mapFold} accessibilityLabel="코스 지도 접기">
+                  <Text style={styles.mapFoldText}>지도 접기</Text>
+                </Pressable>
+              </PlaceMap>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => setShowMap(true)} style={styles.mapOpen} accessibilityLabel="코스 지도 보기">
+                <Text style={styles.mapOpenText}>코스 지도 보기</Text>
+                <Text style={styles.mapOpenText}>›</Text>
+              </Pressable>
             )}
-            <Pressable accessibilityRole="button" onPress={() => setShowMap(!showMap)} hitSlop={6} style={styles.mapToggle} accessibilityLabel={showMap ? '동선 지도 접기' : '지도로 동선 보기'}>
-              <Text style={styles.mapToggleText}>{showMap ? '지도 접기 ︿' : '🗺 지도로 동선 보기'}</Text>
-            </Pressable>
           </View>
         )}
 
@@ -231,7 +237,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
           </View>
         ))}
 
-        <View style={{ marginTop: 20 }} onLayout={(e) => (listY.current = e.nativeEvent.layout.y)}>
+        <View style={{ marginTop: 16 }} onLayout={(e) => (listY.current = e.nativeEvent.layout.y)}>
           {course.stops.length === 0 && (
             <>
               <Text style={styles.muted}>일정이 모두 비었어요. 새로 추가해 보세요.</Text>
@@ -382,8 +388,10 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
 }
 
 const styles = StyleSheet.create({
-  mapToggle: { alignSelf: 'flex-end', minHeight: 36, justifyContent: 'center', paddingHorizontal: 4 },
-  mapToggleText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  mapFold: { position: 'absolute', top: 8, right: 8, minHeight: 32, paddingHorizontal: 12, justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.onAccent },
+  mapFoldText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  mapOpen: { minHeight: 44, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 10, borderWidth: 1, borderColor: colors.line },
+  mapOpenText: { color: colors.text, fontSize: 14, fontWeight: '700' },
   desc: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6 },
   cardBody: { padding: 16 },
   stopPhoto: { width: '100%', aspectRatio: 16 / 9 },

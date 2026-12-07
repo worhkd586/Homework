@@ -86,7 +86,7 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
     const options = onMap.map((s, i) => ({
       id: s.place.id,
       location: s.place.location,
-      label: mapPick === s.place.id ? CATEGORY_EMOJI[s.place.category] : '',
+      label: '',
       tone: mapPick === s.place.id ? ('selected' as const) : ('option' as const),
       title: `후보 ${i + 1}. ${s.place.name}`,
     }));
@@ -141,35 +141,24 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
         </View>
       )}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: inline ? 12 : 6 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: inline ? 12 : 6 }} contentContainerStyle={{ gap: 6 }}>
         <Pressable accessibilityRole="button" accessibilityState={{ selected: !category }} style={[styles.chip, !category && styles.chipOn]} onPress={() => setCategory(undefined)}>
           <Text style={[styles.chipText, !category && styles.chipTextOn]}>전체</Text>
         </Pressable>
         {CATEGORIES.map((c) => (
           <Pressable accessibilityRole="button" accessibilityState={{ selected: category === c }} key={c} style={[styles.chip, category === c && styles.chipOn]} onPress={() => setCategory(c)}>
             <Text style={[styles.chipText, category === c && styles.chipTextOn]}>
-              {CATEGORY_EMOJI[c]} {CATEGORY_LABEL[c]}
+              {CATEGORY_LABEL[c]}
             </Text>
           </Pressable>
         ))}
       </ScrollView>
 
-      {!inline && (
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.button, styles.primary, { marginTop: 10 }]}
-          onPress={() => onPick(undefined, category)}
-          accessibilityLabel={category ? `${CATEGORY_LABEL[category]} 중에서 알아서 골라줘` : '알아서 골라줘'}
-        >
-          <Text style={styles.buttonText}>✨ {category ? `${CATEGORY_LABEL[category]} 중에서 ` : ''}알아서 골라줘</Text>
-        </Pressable>
-      )}
-
       <View style={{ marginTop: 12 }}>
         <Segmented
           options={[
-            { id: 'list', label: '목록으로' },
-            { id: 'map', label: '🗺 지도로 고르기' },
+            { id: 'list', label: '목록' },
+            { id: 'map', label: '지도' },
           ]}
           value={view}
           onChange={(v) => {
@@ -179,20 +168,33 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
         />
       </View>
 
-      <View style={styles.searchRow}>
-        <TextInput
-          style={styles.input}
-          placeholder="이름으로 찾기 (예: 어니언)"
-          placeholderTextColor={colors.muted}
-          value={query}
-          onChangeText={(t) => {
-            setQuery(t);
-            setFound(null);
-          }}
-          onSubmitEditing={searchKakao}
-          returnKeyType="search"
-        />
-      </View>
+      {!inline && (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.autoPick}
+          onPress={() => onPick(undefined, category)}
+          accessibilityLabel={category ? `${CATEGORY_LABEL[category]} 중에서 알아서 고르기` : '알아서 고르기'}
+        >
+          <Text style={styles.autoPickText}>{category ? `${CATEGORY_LABEL[category]} 중에서 ` : ''}알아서 고르기</Text>
+        </Pressable>
+      )}
+
+      {view === 'list' && (
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.input}
+            placeholder="이름으로 찾기 (예: 어니언)"
+            placeholderTextColor={colors.muted}
+            value={query}
+            onChangeText={(t) => {
+              setQuery(t);
+              setFound(null);
+            }}
+            onSubmitEditing={searchKakao}
+            returnKeyType="search"
+          />
+        </View>
+      )}
 
       {loading ? (
         <ActivityIndicator color={colors.accent} style={{ marginVertical: 16 }} />
@@ -200,7 +202,7 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
         <View style={{ marginTop: 10 }}>
           <PlaceMap pins={mapPins} onPressPin={(id) => setMapPick(id.startsWith('stop-') ? null : id)} style={{ height: inline ? 320 : 280 }} />
           <Text style={styles.small}>
-            {onMap.length ? `검정 번호는 지금 코스, 흰 점은 어울리는 곳 ${onMap.length}곳이에요 · 점을 눌러 보세요` : '조건에 맞는 곳이 없어요. 종류를 바꿔 보세요.'}
+            {onMap.length ? '흰 점을 누르면 아래에 장소가 나와요.' : '조건에 맞는 곳이 없어요. 종류를 바꿔 보세요.'}
           </Text>
           {picked && (
             <Pressable accessibilityRole="button" style={styles.row} onPress={() => setPreview({ place: picked.place, reason: picked.reason })} accessibilityLabel={`${picked.place.name} 자세히 보기`}>
@@ -284,10 +286,11 @@ const styles = StyleSheet.create({
   ask: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '800' },
   chevron: { color: colors.muted, fontSize: 22, paddingHorizontal: 4 },
   button: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: radius.pill, backgroundColor: colors.surface },
-  primary: { backgroundColor: colors.accentStrong },
   buttonText: { color: colors.onAccent, fontSize: 14, fontWeight: '700' },
   close: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  chip: { paddingHorizontal: 12, minHeight: 36, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: colors.line, marginRight: 6 },
+  chip: { paddingHorizontal: 12, minHeight: 36, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: colors.line },
+  autoPick: { marginTop: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
+  autoPickText: { color: colors.text, fontSize: 15, fontWeight: '700' },
   chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   chipText: { color: colors.text, fontSize: 13 },
   chipTextOn: { color: colors.onAccent, fontWeight: '700' },

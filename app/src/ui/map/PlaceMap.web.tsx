@@ -1,23 +1,25 @@
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Text from '../Text';
 import { colors } from '../theme';
 import type { LatLng } from '../../domain/types';
 import { boundsOf, project, type MapPin } from './mapGeometry';
-import { pinStyles } from './pinStyles';
+import { PIN_SIZE, pinStyles } from './pinStyles';
 
 interface Props {
   pins: MapPin[];
   route?: LatLng[];
   onPressPin?: (id: string) => void;
   style?: StyleProp<ViewStyle>;
+  /** 지도 위에 얹을 것 (접기 버튼 등) */
+  children?: ReactNode;
 }
 
 /**
  * 웹 미리보기용: 지도 타일 없이 위치 관계만 그린다 (북쪽이 위).
  * 실제 앱(iPhone)은 PlaceMap.tsx의 Apple 지도를 쓴다.
  */
-export default function PlaceMap({ pins, route, onPressPin, style }: Props) {
+export default function PlaceMap({ pins, route, onPressPin, style, children }: Props) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const bounds = useMemo(() => boundsOf([...pins.map((p) => p.location), ...(route ?? [])]), [pins, route]);
   const at = (p: LatLng) => (bounds ? project(p, bounds, size.w, size.h, 28) : { x: 0, y: 0 });
@@ -40,7 +42,7 @@ export default function PlaceMap({ pins, route, onPressPin, style }: Props) {
       {size.w > 0 &&
         ordered.map((p) => {
           const { x, y } = at(p.location);
-          const d = p.tone === 'selected' ? 34 : p.tone === 'option' ? 18 : 28;
+          const d = PIN_SIZE[p.tone];
           return (
             <Pressable
               key={p.id}
@@ -54,14 +56,15 @@ export default function PlaceMap({ pins, route, onPressPin, style }: Props) {
             </Pressable>
           );
         })}
-      <Text style={styles.note}>웹 미리보기 · 앱에서는 실제 지도</Text>
+      {Platform.OS === 'web' && <Text style={styles.note}>웹 미리보기 · 앱에서는 실제 지도</Text>}
+      {children}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { height: 210, borderRadius: 12, overflow: 'hidden', backgroundColor: '#eef0ec' },
-  line: { position: 'absolute', height: 3, backgroundColor: colors.accent, opacity: 0.7 },
-  note: { position: 'absolute', right: 8, top: 6, fontSize: 10, color: colors.muted },
+  wrap: { height: 180, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surface },
+  line: { position: 'absolute', height: 3, backgroundColor: colors.accentStrong, opacity: 0.6 },
+  note: { position: 'absolute', left: 8, bottom: 6, fontSize: 10, color: colors.muted },
   ...pinStyles,
 });
