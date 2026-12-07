@@ -107,7 +107,12 @@ export function fitFlowToRange(flow: PlaceCategory[], start: number, end: number
       next = 'restaurant';
       dinner = true;
     } else {
-      const i = queue.findIndex((c) => fits(c, clock));
+      let i = queue.findIndex((c) => fits(c, clock));
+      // 술은 마지막에: 술 뒤에 남은 일정(카페 등)이 있고 둘 다 할 시간이 되면 그걸 먼저 한다
+      if (queue[i] === 'bar') {
+        const other = queue.findIndex((c) => c !== 'bar' && fits(c, clock) && end - clock >= defaultStayMinutes(c) + 15 + defaultStayMinutes('bar'));
+        if (other >= 0) i = other;
+      }
       if (i >= 0) next = queue.splice(i, 1)[0];
       else {
         const slot = TIME_SLOTS.find((t) => clock >= t.defaultStart && clock < t.defaultEnd) ?? TIME_SLOTS[TIME_SLOTS.length - 1];
@@ -172,7 +177,8 @@ export async function recommendOptions(
       title: `${regionName} · ${template.name}`,
       preferences: mood?.preferences ?? [],
       keywords: activities.flatMap((a) => a.keywords),
-      wishes: activities.filter((a) => a.match?.length).map((a) => ({ category: a.category, match: a.match! })),
+      // 고른 주제(맛집·술처럼 기준 말이 없는 것도)는 시간이 모자라도 빼지 않는다
+      wishes: activities.map((a) => ({ category: a.category, match: a.match ?? [] })),
       avoidPlaceIds: [...used],
       // 앞 코스에 나온 곳은 다른 코스에 다시 넣지 않는다 (같은 곳은 한 코스에만)
       excludePlaceIds: [...(base.excludePlaceIds ?? []), ...used],
