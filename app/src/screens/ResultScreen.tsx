@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Text from '../ui/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Course, Place } from '../domain/types';
 import { CATEGORY_EMOJI, CATEGORY_LABEL, formatDuration, formatMinute, getTimeSlot, isSlotRange } from '../domain/timeSlots';
-import { dataSourceNote, placeProvider, recommender } from '../lib/services';
+import { dataSourceNote, friendlyError, openLink, placeProvider, recommender } from '../lib/services';
 import { colors, radius } from '../ui/theme';
 import Segmented from '../ui/Segmented';
 import Photo from '../ui/Photo';
@@ -41,7 +41,7 @@ const optionName = (c: Course) => c.title.split(' · ').slice(1).join(' · ') ||
 export default function ResultScreen({ options, note, selected, isSaved, log, onVisited, onRate, onMemo, onSelect, onChange, onSave, onBack }: Props) {
   const [memo, setMemo] = useState(log?.memo ?? '');
   useEffect(() => setMemo(log?.memo ?? ''), [log?.visitedOn, selected]);
-  const course = options[selected];
+  const course = options[selected] ?? options[0];
   const slot = getTimeSlot(course.request.slotId);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [picking, setPicking] = useState(false);
@@ -64,7 +64,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
   }, [panel?.kind, panel?.index]);
 
   useEffect(() => {
-    placeProvider.listPlaces(course.request.regionId).then(setPlaces);
+    placeProvider.listPlaces(course.request.regionId).then(setPlaces).catch(() => setPlaces([]));
   }, [course.request.regionId]);
 
   // 시간 바꾸기 선택지: 시간대 안에서 30분 간격
@@ -87,6 +87,9 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
       onChange(await change());
       setPanel(null);
       setPicking(false);
+    } catch (e) {
+      // 바꾸기·추가가 실패해도 지금 코스는 그대로 두고 알려 준다
+      Alert.alert('바꾸지 못했어요', friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -102,7 +105,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
         )}
       </View>
     ) : (
-      <Pressable style={styles.addRound} onPress={() => open({ kind: 'add', index })} hitSlop={6} accessibilityLabel="여기에 일정 추가">
+      <Pressable accessibilityRole="button" style={styles.addRound} onPress={() => open({ kind: 'add', index })} hitSlop={6} accessibilityLabel="여기에 일정 추가">
         <Text style={styles.addRoundText}>＋ 추가</Text>
       </Pressable>
     );
@@ -114,18 +117,18 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
     if (panel.kind === 'edit') {
       return (
         <View style={styles.actions}>
-          <Pressable style={styles.action} onPress={() => open({ kind: 'time', index })}>
+          <Pressable accessibilityRole="button" style={styles.action} onPress={() => open({ kind: 'time', index })}>
             <Text style={styles.actionText}>🕒 시간</Text>
           </Pressable>
-          <Pressable style={styles.action} onPress={() => open({ kind: 'replace', index })}>
+          <Pressable accessibilityRole="button" style={styles.action} onPress={() => open({ kind: 'replace', index })}>
             <Text style={styles.actionText}>↻ 다른 곳</Text>
           </Pressable>
           {stop.place.url && (
-            <Pressable style={styles.action} onPress={() => Linking.openURL(stop.place.url!)}>
+            <Pressable accessibilityRole="button" style={styles.action} onPress={() => openLink(stop.place.url!)}>
               <Text style={styles.actionText}>🗺️ 지도</Text>
             </Pressable>
           )}
-          <Pressable style={styles.action} onPress={() => run(() => recommender.removeStop(course, index))}>
+          <Pressable accessibilityRole="button" style={styles.action} onPress={() => run(() => recommender.removeStop(course, index))}>
             <Text style={[styles.actionText, { color: colors.accent }]}>✕ 삭제</Text>
           </Pressable>
         </View>
@@ -137,14 +140,14 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
           <Text style={styles.small}>도착 시각을 고르면 그 시간에 고정돼요</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
             {stop.fixedTime && (
-              <Pressable style={styles.chip} onPress={() => run(() => recommender.setStopTime(course, index, undefined))}>
+              <Pressable accessibilityRole="button" style={styles.chip} onPress={() => run(() => recommender.setStopTime(course, index, undefined))}>
                 <Text style={styles.text}>고정 풀기</Text>
               </Pressable>
             )}
             {timeOptions.map((m) => {
               const on = stop.arriveMinute === m;
               return (
-                <Pressable key={m} style={[styles.chip, on && styles.chipOn]} onPress={() => run(() => recommender.setStopTime(course, index, m))}>
+                <Pressable accessibilityRole="button" key={m} style={[styles.chip, on && styles.chipOn]} onPress={() => run(() => recommender.setStopTime(course, index, m))}>
                   <Text style={[styles.text, on && { color: colors.onAccent, fontWeight: '700' }]}>{formatMinute(m)}</Text>
                 </Pressable>
               );
@@ -174,7 +177,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
         }}
       >
         <View style={styles.header}>
-          <Pressable onPress={onBack} hitSlop={12} style={styles.backButton} accessibilityLabel="조건 바꾸기 · 내 코스로 돌아가기">
+          <Pressable accessibilityRole="button" onPress={onBack} hitSlop={12} style={styles.backButton} accessibilityLabel="조건 바꾸기 · 내 코스로 돌아가기">
             <Text style={styles.backIcon}>‹</Text>
           </Pressable>
           <Text style={styles.meta} numberOfLines={1}>
@@ -226,7 +229,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
                     <Text style={styles.catLabel}>
                       {CATEGORY_LABEL[s.place.category]} · ~{formatMinute(s.leaveMinute)}
                     </Text>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={styles.remove}
                       hitSlop={8}
                       onPress={() => run(() => recommender.removeStop(course, i))}
@@ -235,7 +238,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
                       <Text style={styles.removeText}>✕</Text>
                     </Pressable>
                   </View>
-                  <Pressable style={[styles.card, editing && styles.cardOn]} onPress={() => open({ kind: 'edit', index: i })} accessibilityLabel={`${s.place.name} 수정`}>
+                  <Pressable accessibilityRole="button" style={[styles.card, editing && styles.cardOn]} onPress={() => open({ kind: 'edit', index: i })} accessibilityLabel={`${s.place.name} 수정`}>
                     <Photo style={styles.stopPhoto} loadKey={s.place.id} load={() => placeProvider.photosOf?.(s.place) ?? Promise.resolve(undefined)} emoji={CATEGORY_EMOJI[s.place.category]} label={`${s.place.name} 사진`} />
                     <View style={styles.cardBody}>
                       <Text style={styles.name} numberOfLines={2}>
@@ -338,16 +341,16 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
         ) : isSaved ? (
           <>
             <Text style={styles.savedNote}>✓ 내 코스에 저장됨 · 고치면 자동으로 저장돼요</Text>
-            <Pressable style={styles.button} onPress={onVisited} accessibilityLabel="다녀왔어요, 데이트 기록하기">
+            <Pressable accessibilityRole="button" style={styles.button} onPress={onVisited} accessibilityLabel="다녀왔어요, 데이트 기록하기">
               <Text style={styles.buttonText}>✓ 다녀왔어요 · 기록하기</Text>
             </Pressable>
           </>
         ) : (
           <View style={styles.footerRow}>
-            <Pressable style={styles.secondary} onPress={onBack}>
+            <Pressable accessibilityRole="button" style={styles.secondary} onPress={onBack}>
               <Text style={styles.secondaryText}>조건 바꾸기</Text>
             </Pressable>
-            <Pressable style={[styles.button, { flex: 1 }]} onPress={onSave}>
+            <Pressable accessibilityRole="button" style={[styles.button, { flex: 1 }]} onPress={onSave}>
               <Text style={styles.buttonText}>이 코스 저장</Text>
             </Pressable>
           </View>

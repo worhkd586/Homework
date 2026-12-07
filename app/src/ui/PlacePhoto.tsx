@@ -15,7 +15,7 @@ export default function PlacePhoto({ place, size = 64 }: { place: Place; size?: 
     let alive = true;
     setUri(undefined);
     setFailed(false);
-    placeProvider.photoOf?.(place).then((u) => alive && setUri(u));
+    placeProvider.photoOf?.(place).then((u) => alive && setUri(u)).catch(() => {});
     return () => {
       alive = false;
     };

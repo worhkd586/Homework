@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Course } from './src/domain/types';
-import { loadSaved, newId, today, writeSaved, type DateLog, type SavedCourse, type Verdict } from './src/lib/savedCourses';
+import { loadSaved, mergeSaved, newId, today, writeSaved, type DateLog, type SavedCourse, type Verdict } from './src/lib/savedCourses';
 import SetupScreen, { type CourseOptions } from './src/screens/SetupScreen';
 import ResultScreen from './src/screens/ResultScreen';
 
@@ -20,8 +20,18 @@ export default function App() {
   const [showResult, setShowResult] = useState(false);
   const [saved, setSaved] = useState<SavedCourse[]>([]);
 
+  // 불러오기가 끝나기 전에 저장하면 (저장 목록이 빈 줄 알고) 원래 코스를 덮어쓸 수 있다 → 끝난 뒤에만 기록한다
+  const loaded = useRef(false);
   useEffect(() => {
-    loadSaved().then(setSaved);
+    loadSaved().then((stored) => {
+      loaded.current = true;
+      setSaved((current) => {
+        if (!current.length) return stored;
+        const merged = mergeSaved(current, stored);
+        writeSaved(merged);
+        return merged;
+      });
+    });
   }, []);
 
   // 안드로이드 뒤로가기: 결과 화면이면 선택 화면으로 (보던 코스는 남겨 둔다)
@@ -38,7 +48,7 @@ export default function App() {
 
   function persist(list: SavedCourse[]) {
     setSaved(list);
-    writeSaved(list);
+    if (loaded.current) writeSaved(list);
   }
 
   function changeCourse(course: Course) {

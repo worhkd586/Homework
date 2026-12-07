@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Text from './Text';
 import PlacePhoto from './PlacePhoto';
 import Photo from './Photo';
@@ -8,7 +8,7 @@ import type { Course, Place, PlaceCategory } from '../domain/types';
 import { CATEGORY_EMOJI, CATEGORY_LABEL } from '../domain/timeSlots';
 import type { StopSuggestion } from '../services/recommend/CourseRecommender';
 import { popularityLabel } from '../services/recommend/RuleBasedRecommender';
-import { placeProvider, recommender } from '../lib/services';
+import { openLink, placeProvider, recommender } from '../lib/services';
 
 const CATEGORIES: PlaceCategory[] = ['restaurant', 'cafe', 'culture', 'activity', 'walk', 'shop', 'bar'];
 const PAGE = 10;
@@ -79,7 +79,7 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
     const mapUrl = p.url ?? `https://map.kakao.com/link/search/${encodeURIComponent(p.name)}`;
     return (
       <View>
-        <Pressable onPress={() => setPreview(null)} hitSlop={8} style={styles.back} accessibilityLabel="목록으로">
+        <Pressable accessibilityRole="button" onPress={() => setPreview(null)} hitSlop={8} style={styles.back} accessibilityLabel="목록으로">
           <Text style={styles.backText}>‹ 목록으로</Text>
         </Pressable>
         <Photo
@@ -95,10 +95,10 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
         </Text>
         {!!p.description && <Text style={styles.previewDesc}>{p.description}</Text>}
         {!!preview.reason && preview.reason !== popularityLabel(p) && <Text style={styles.reason}>{preview.reason}</Text>}
-        <Pressable style={styles.mapLink} onPress={() => Linking.openURL(mapUrl)} accessibilityRole="link" accessibilityLabel="카카오맵에서 별점·후기 보기">
+        <Pressable style={styles.mapLink} onPress={() => openLink(mapUrl)} accessibilityRole="link" accessibilityLabel="카카오맵에서 별점·후기 보기">
           <Text style={styles.mapLinkText}>카카오맵에서 별점·후기 보기 ↗</Text>
         </Pressable>
-        <Pressable style={[styles.confirm]} onPress={() => onPick(p)} accessibilityLabel={mode === 'replace' ? '이걸로 바꾸기' : '여기에 추가'}>
+        <Pressable accessibilityRole="button" style={[styles.confirm]} onPress={() => onPick(p)} accessibilityLabel={mode === 'replace' ? '이걸로 바꾸기' : '여기에 추가'}>
           <Text style={styles.buttonText}>{mode === 'replace' ? '이걸로 바꾸기' : '여기에 추가'}</Text>
         </Pressable>
       </View>
@@ -109,21 +109,21 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
     <View>
       {!inline && (
         <View style={styles.top}>
-          <Pressable style={[styles.button, styles.primary]} onPress={() => onPick()} accessibilityLabel="알아서 골라줘">
+          <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => onPick()} accessibilityLabel="알아서 골라줘">
             <Text style={styles.buttonText}>✨ 알아서 골라줘</Text>
           </Pressable>
-          <Pressable onPress={onClose} hitSlop={12} style={styles.close} accessibilityLabel="닫기">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} style={styles.close} accessibilityLabel="닫기">
             <Text style={styles.muted}>✕</Text>
           </Pressable>
         </View>
       )}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: inline ? 0 : 10 }}>
-        <Pressable style={[styles.chip, !category && styles.chipOn]} onPress={() => setCategory(undefined)}>
+        <Pressable accessibilityRole="button" style={[styles.chip, !category && styles.chipOn]} onPress={() => setCategory(undefined)}>
           <Text style={[styles.chipText, !category && styles.chipTextOn]}>전체</Text>
         </Pressable>
         {CATEGORIES.map((c) => (
-          <Pressable key={c} style={[styles.chip, category === c && styles.chipOn]} onPress={() => setCategory(c)}>
+          <Pressable accessibilityRole="button" key={c} style={[styles.chip, category === c && styles.chipOn]} onPress={() => setCategory(c)}>
             <Text style={[styles.chipText, category === c && styles.chipTextOn]}>
               {CATEGORY_EMOJI[c]} {CATEGORY_LABEL[c]}
             </Text>
@@ -158,7 +158,7 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
               : '조건에 맞는 곳이 없어요. 종류를 바꾸거나 이름으로 찾아보세요.'}
           </Text>
           {filtered.slice(0, shown).map((s, i) => (
-            <Pressable key={s.place.id} style={styles.row} onPress={() => setPreview({ place: s.place, reason: s.reason })} accessibilityLabel={`${s.place.name} 자세히 보기`}>
+            <Pressable accessibilityRole="button" key={s.place.id} style={styles.row} onPress={() => setPreview({ place: s.place, reason: s.reason })} accessibilityLabel={`${s.place.name} 자세히 보기`}>
               <PlacePhoto place={s.place} size={60} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>
@@ -178,17 +178,17 @@ export default function PlaceSuggestionList({ course, index, mode, onPick, onClo
             </Pressable>
           ))}
           {filtered.length > shown && (
-            <Pressable style={styles.more} onPress={() => setShown(shown + PAGE)}>
+            <Pressable accessibilityRole="button" style={styles.more} onPress={() => setShown(shown + PAGE)}>
               <Text style={styles.chipText}>{inline ? `내리면 더 나와요 (${filtered.length - shown}곳 더)` : `더 보기 (${filtered.length - shown}곳 더)`}</Text>
             </Pressable>
           )}
           {!!query.trim() && (
-            <Pressable style={styles.more} onPress={searchKakao}>
+            <Pressable accessibilityRole="button" style={styles.more} onPress={searchKakao}>
               <Text style={styles.chipText}>🔎 ‘{query.trim()}’ 카카오맵에서 찾기</Text>
             </Pressable>
           )}
           {found?.map((p) => (
-            <Pressable key={`found-${p.id}`} style={styles.row} onPress={() => setPreview({ place: p })} accessibilityLabel={`${p.name} 자세히 보기`}>
+            <Pressable accessibilityRole="button" key={`found-${p.id}`} style={styles.row} onPress={() => setPreview({ place: p })} accessibilityLabel={`${p.name} 자세히 보기`}>
               <PlacePhoto place={p} size={60} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>
