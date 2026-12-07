@@ -118,18 +118,18 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
       return (
         <View style={styles.actions}>
           <Pressable accessibilityRole="button" style={styles.action} onPress={() => open({ kind: 'time', index })}>
-            <Text style={styles.actionText}>🕒 시간</Text>
+            <Text style={styles.actionText}>시간 바꾸기</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.action} onPress={() => open({ kind: 'replace', index })}>
-            <Text style={styles.actionText}>↻ 다른 곳</Text>
+            <Text style={styles.actionText}>다른 곳으로</Text>
           </Pressable>
           {stop.place.url && (
             <Pressable accessibilityRole="button" style={styles.action} onPress={() => openLink(stop.place.url!)}>
-              <Text style={styles.actionText}>🗺️ 지도</Text>
+              <Text style={styles.actionText}>지도 보기 ↗</Text>
             </Pressable>
           )}
           <Pressable accessibilityRole="button" style={styles.action} onPress={() => run(() => recommender.removeStop(course, index))}>
-            <Text style={[styles.actionText, { color: colors.accent }]}>✕ 삭제</Text>
+            <Text style={[styles.actionText, { color: colors.accentStrong }]}>빼기</Text>
           </Pressable>
         </View>
       );
@@ -276,7 +276,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
                         })}
                       </View>
                     )}
-                    {editing && <Text style={styles.reason}>{s.reason}</Text>}
+                    {editing && !!s.reason && !s.reason.includes(popularityLabel(s.place)) && <Text style={styles.reason}>{s.reason}</Text>}
                     {stopPanel(i)}
                     </View>
                   </Pressable>
@@ -317,7 +317,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
 
         <View style={styles.more}>
           <Text style={styles.moreTitle}>이 동네 추천 장소</Text>
-          <Text style={styles.small}>후기 많고 요즘 블로그 데이트·핫플 글에 자주 나오는 곳부터 보여 줘요.</Text>
+          <Text style={styles.small}>후기 많고 요즘 자주 언급되는 곳부터 보여 줘요.</Text>
           {busy ? (
             <ActivityIndicator color={colors.accent} style={{ marginTop: 12 }} />
           ) : (
