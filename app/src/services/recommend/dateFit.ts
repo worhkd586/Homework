@@ -1,4 +1,4 @@
-import type { Place } from '../../domain/types';
+import type { Place, PlaceCategory } from '../../domain/types';
 import type { CoursePrefs } from '../../domain/prefs';
 
 /**
@@ -14,6 +14,7 @@ const CHAINS = [
   '맥도날드', '버거킹', '롯데리아', '맘스터치', 'KFC', '서브웨이', '노브랜드', '판다익스프레스', '아웃백', '빕스', '애슐리',
   '김밥천국', '명랑핫도그', '밥플러스', '본죽', '한솥', '역전우동', '홍콩반점', '새마을식당', '백채', '이삭토스트', '봉구스',
   '도레도레', '노티드', '파이브가이즈', '쉐이크쉑', '슈퍼두퍼', '백미당', '놀숲', '벌툰', '캣툰', '하이디라오', '교촌', 'BBQ', 'bhc', '굽네', '미스터피자', '도미노',
+  'ZARA', '유니클로', 'H&M', '에잇세컨즈', '탑텐', '스파오', 'ABC마트', '올리브영', '다이소', '아트박스',
 ];
 
 /** 데이트 식사로 잘 안 고르는 메뉴 (가성비를 고르면 감점 안 함) */
@@ -46,20 +47,49 @@ export function isGenericName(place: Place): boolean {
   // 지점 이름('○○점')과 동네 이름('익선동')은 빼고 본다
   const words = place.name.trim().split(/\s+/).filter((w, i, all) => !(i === all.length - 1 && all.length > 1 && /점$/.test(w)));
   let rest = squash(words.filter((w) => !/^\S{2,3}(동|리|읍)$/.test(w)).join(''));
+  // '요즘'·'자세'·'공간'·'와' 같은 두 글자 이하 이름은 블로그 검색에서 아무 글이나 걸린다 (골라 둔 명소는 제외)
+  if (!place.pick && /^[가-힣]{1,2}$/.test(rest)) return true;
   for (const w of [...COMMON].sort((a, b) => b.length - a.length)) rest = rest.split(squash(w)).join('');
   return rest.length < 2;
 }
+
+/**
+ * 한 가게의 블로그 글로 보기 어려운 수 (종류별). 카카오 블로그 검색은 '이름 + 동' 낱말이 따로따로 걸려서
+ * '서울우리소리박물관'(15만)·'그리고그리고 바'(2.8만)처럼 흔한 낱말로 된 이름이 부풀려진다.
+ * 골라 둔 명소이거나 동네 핫플 글에 3번 이상 나온 곳(실제로 유명한 곳)만 이 위로 믿고, 나머지는 클수록 더 깎는다.
+ */
+export const REVIEW_CAP: Record<PlaceCategory, number> = {
+  restaurant: 10000,
+  cafe: 10000,
+  bar: 5000,
+  culture: 10000,
+  activity: 8000,
+  shop: 5000,
+  walk: 20000,
+};
 
 /** 인기 점수에 쓸 후기 수: 흔한 이름은 부풀려진 만큼 깎는다 */
 export function trustedReviews(place: Place): number | undefined {
   const n = place.reviewCount;
   if (n === undefined) return undefined;
-  return isGenericName(place) ? Math.min(n, 300) : n;
+  if (isGenericName(place)) return Math.min(n, 300);
+  const cap = REVIEW_CAP[place.category];
+  if (n <= cap || place.pick || (place.buzz ?? 0) >= 3) return n;
+  // 기준을 넘을수록 덜 믿는다: 2.8만 와인바 → 2천, 39만 와인바 → 560
+  return Math.round(cap * Math.sqrt(cap / n));
 }
+
+/** 메뉴 종류 (카카오 분류의 끝: '치킨'·'이탈리안'). 한 코스에 같은 메뉴를 두 번 넣지 않으려고 */
+export function cuisineOf(place: Place): string | undefined {
+  if (place.category !== 'restaurant' && place.category !== 'bar') return undefined;
+  const tags = place.tags.filter((t) => !isBrandTag(place, t));
+  return tags[tags.length - 1];
+}
+const isBrandTag = (place: Place, tag: string) => tag.length >= 2 && squash(place.name).includes(squash(tag)) && place.tags.length >= 3;
 
 /**
  * 데이트 코스로 어울림 점수 (+/−) 와 화면에 보일 이유.
- * 체인 −35, 지점 −8, 데이트 메뉴 +12, 평범한 한 끼 −20 (가성비면 0), 분위기 카페 +8, 동네 추천 명소 +40
+ * 체인 −35, 지점 −8, 데이트 메뉴 +12, 평범한 한 끼 −30 (가성비면 0), 분위기 카페 +8, 동네 추천 명소 +40
  */
 export function dateFit(place: Place, prefs?: CoursePrefs): { score: number; reasons: string[] } {
   let score = 0;
@@ -73,7 +103,7 @@ export function dateFit(place: Place, prefs?: CoursePrefs): { score: number; rea
   else if (isBranch(place)) score -= 8;
   if (place.category === 'restaurant') {
     if (DATE_MEAL.test(text)) score += 12;
-    else if (PLAIN_MEAL.test(text) && prefs?.budget !== 'cheap') score -= 20;
+    else if (PLAIN_MEAL.test(text) && prefs?.budget !== 'cheap') score -= 30;
   }
   if (place.category === 'cafe' && DATE_CAFE.test(text)) score += 8;
   return { score, reasons };

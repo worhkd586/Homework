@@ -68,15 +68,23 @@ const ASSUMED_HOURS: Record<PlaceCategory, [number, number]> = {
 
 /** 주제와 상관없는데 검색에 섞여 들어오는 곳 (종류별). 이름이나 카카오 분류에 이 말이 있으면 뺀다. */
 const EXCLUDE: Partial<Record<PlaceCategory, RegExp>> = {
-  culture: /화방|화랑|공예|학원|영화관|CGV|롯데시네마|메가박스|교육|사무소|협회/,
+  culture: /화방|화랑|공예|학원|영화관|CGV|롯데시네마|메가박스|교육|사무소|협회|도서관|학습시설|전시실|컨벤션|SETEC/,
   cafe: /만화카페|스터디카페|키즈카페|PC방|보드카페|룸카페|무인/,
-  activity: /학원|재료|도매|자동차|정비|부동산|교습|화랑|화방|즉석사진|사진관/,
-  walk: /명예도로|상점가|푸드트럭|먹자골목|주차장/,
-  shop: /인테리어|가구|철물|도매|부동산|공구|자재|생활용품|마트|슈퍼|다이소|약국/,
+  activity: /학원|재료|도매|자동차|정비|부동산|교습|화랑|화방|즉석사진|사진관|운동장|경기장|체육|표구|액자|골프연습/,
+  walk: /명예도로|상점가|푸드트럭|먹자골목|주차장|클럽거리|지하상가|지하쇼핑/,
+  shop: /인테리어|가구|철물|도매|부동산|공구|자재|생활용품|마트|슈퍼|다이소|약국|안경|렌즈|구두|신발|면세점|소프트웨어|인터넷|휴대폰|가전/,
 };
 
 /** 어느 종류든 데이트 코스로는 안 맞는 곳 (주차장, 아이용 시설 등) */
-const EXCLUDE_ALL = /주차장|화장실|매표소|어린이|키즈|유아|근린공원|소공원|놀이터|수영장|눈썰매|물놀이|체육센터|체육관|문화센터|주민센터|복지관|청년|상담|마음센터|센터 \d|놀숲|벌툰|캣툰|만화/;
+const EXCLUDE_ALL = /주차장|홍보관|모델하우스|견본주택|유흥주점|단란주점|룸살롱|나이트|성인|화장실|매표소|어린이|키즈|유아|근린공원|소공원|놀이터|수영장|눈썰매|물놀이|체육센터|체육관|문화센터|주민센터|복지관|청년|상담|마음센터|센터 \d|놀숲|벌툰|캣툰|만화/;
+
+/** 소품샵처럼 보여도('패션잡화점') 데이트 구경거리가 아닌 가게 */
+const SHOP_NEVER = /안경|렌즈|구두|신발|면세점|휴대폰|가전|소프트웨어/;
+
+/** 어느 종류로도 안 맞는 곳: 이름이나 카카오 분류(주차장·교통시설·유흥주점 등)로 본다. 골라 둔 명소에도 쓴다 ('세운상가' → 세운상가 공영주차장) */
+export function isJunk(place: Place): boolean {
+  return EXCLUDE_ALL.test(place.name) || /주차장|교통시설|유흥주점|단란주점|숙박|모텔/.test(place.tags.join(' '));
+}
 
 /**
  * 후기(블로그 글)가 이보다 적은 곳은 후보에서 아예 뺀다. 골라 둔 명소만 예외.
@@ -142,7 +150,8 @@ export function toPlace(doc: KakaoDoc, regionId: string, rank: number, hint?: Pl
 export function curate(places: Place[]): Place[] {
   const relevant = places.filter((p) => {
     const text = `${p.name} ${p.tags.join(' ')}`;
-    if (EXCLUDE_ALL.test(p.name)) return false;
+    if (isJunk(p)) return false;
+    if (p.category === 'shop' && SHOP_NEVER.test(text)) return false;
     if (p.category === 'shop' && /소품|잡화|선물|편집|팝업|문구/.test(text)) return true; // 생활용품점으로 분류된 소품샵은 살린다
     return !EXCLUDE[p.category]?.test(text);
   });
@@ -271,7 +280,8 @@ export class KakaoPlaceProvider implements PlaceProvider {
             return got.includes(want) || want.includes(got);
           });
         }
-        return doc && near(doc) ? { ...toPlace(doc, region.id, 0), pick: true } : undefined;
+        const place = doc && near(doc) ? toPlace(doc, region.id, 0) : undefined;
+        return place && !isJunk(place) ? { ...place, pick: true } : undefined;
       }),
     );
     return found.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));

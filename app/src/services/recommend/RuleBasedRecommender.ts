@@ -16,7 +16,7 @@ import { defaultStayMinutes } from '../places/mockData';
 import type { CourseRecommender, StopSuggestion } from './CourseRecommender';
 import { prefScore } from '../../domain/prefs';
 import { MAX_WALK_METERS } from '../places/geo';
-import { dateFit, isChain, samePlaceFamily, trustedReviews } from './dateFit';
+import { cuisineOf, dateFit, isChain, samePlaceFamily, trustedReviews } from './dateFit';
 
 /** 시간 배분 단계에서 쓰는 이동시간 어림값 */
 const TRAVEL_BUFFER = 15;
@@ -72,6 +72,15 @@ export function isOpenDuring(place: Place, from: number, to: number): boolean {
     if (from + shift >= open && to + shift <= close) return true;
   }
   return false;
+}
+
+/**
+ * 이동 감점: 15분까지는 분당 0.8점(걸어서면 1.5점), 그보다 멀면 분당 2점씩 더.
+ * 인기 차이 조금 때문에 20~30분씩 왔다 갔다 하는 코스가 되지 않게 (차로 다니면 덜 민감하게).
+ */
+export function travelCost(minutes: number, mode: TravelChoice): number {
+  const base = minutes * (mode === 'walk' ? 1.5 : 0.8);
+  return mode === 'car' ? base : base + Math.max(0, minutes - 15) * 2;
 }
 
 export class RuleBasedRecommender implements CourseRecommender {
@@ -130,13 +139,16 @@ export class RuleBasedRecommender implements CourseRecommender {
 
     // 2) 시간 고정 핀을 기준으로 구간을 나누고, 구간마다 들어갈 만큼 배분한다.
     let segments = distribute(items, fixedPins, request.startMinute, request.endMinute);
-    const isLight = (it: Item) => it.kind === 'fill' && LIGHT.includes(it.category);
+    // 하고 싶다고 고른 종류(예: 산책)는 가벼운 일정이어도 먼저 빼지 않는다
+    const wishedCats = new Set((request.wishes ?? []).map((w) => w.category));
+    const isLight = (it: Item) => it.kind === 'fill' && LIGHT.includes(it.category) && !wishedCats.has(it.category);
     for (;;) {
       const pinOverflow = segments.overflow.some((it) => it.kind === 'pin');
       const mainOverflow = segments.overflow.some((it) => it.kind === 'fill' && !LIGHT.includes(it.category));
       // 꼭 갈 곳이 넘치면 채움 일정을, 식사·카페 같은 주요 일정이 넘치면 산책·쇼핑을 먼저 뺀다
       let drop = -1;
       if (pinOverflow || mainOverflow) drop = items.findLastIndex(isLight);
+      if (drop < 0 && pinOverflow) drop = items.findLastIndex((it) => it.kind === 'fill' && !wishedCats.has(it.category));
       if (drop < 0 && pinOverflow) drop = items.map((it) => it.kind).lastIndexOf('fill');
       if (drop < 0) break;
       items = items.filter((_, i) => i !== drop);
@@ -214,6 +226,9 @@ export class RuleBasedRecommender implements CourseRecommender {
         }
         // 체인점은 다른 곳이 하나도 없을 때만
         if (pool.some((p) => !isChain(p))) pool = pool.filter((p) => !isChain(p));
+        // 같은 메뉴는 한 코스에 한 번만 (점심 통닭 → 저녁 또 통닭 같은 것)
+        const eaten = new Set(planned.map((q) => cuisineOf(q.place)).filter(Boolean));
+        if (eaten.size && pool.some((p) => !eaten.has(cuisineOf(p)))) pool = pool.filter((p) => !eaten.has(cuisineOf(p)));
         for (const place of pool) {
           const toHere = await this.routes.estimateTravel(prevLoc, place.location, mode);
           if (planned.length && tooFarToWalk(mode, toHere)) continue;
@@ -228,7 +243,7 @@ export class RuleBasedRecommender implements CourseRecommender {
             prefScore(place, request.prefs).score +
             dateFit(place, request.prefs).score +
             (liked.has(place.id) ? LIKED_BONUS : 0) -
-            toHere.minutes * (mode === 'walk' ? 1.5 : 0.8) -
+            travelCost(toHere.minutes, mode) -
             toNext * 0.4 -
             alternatePenalty -
             (avoided.has(place.id) ? 40 : 0);
@@ -244,7 +259,8 @@ export class RuleBasedRecommender implements CourseRecommender {
       }
       used.add(best.place.id);
       const prefs = best.place.tags.filter((t) => request.preferences.includes(t));
-      const parts = [`${CATEGORY_LABEL[best.place.category]} · ${popularityLabel(best.place)}`];
+      const label = popularityLabel(best.place);
+      const parts = [label === CATEGORY_LABEL[best.place.category] ? label : `${CATEGORY_LABEL[best.place.category]} · ${label}`];
       if (liked.has(best.place.id)) parts.push('💜 전에 좋았던 곳');
       if (isFlagship(best.place)) parts.push('대표 명소');
       else parts.push(...dateFit(best.place, request.prefs).reasons);
@@ -273,7 +289,9 @@ export class RuleBasedRecommender implements CourseRecommender {
       stops = schedule(planned, legs, request, scheduleWarnings);
       const overEnd = stops.length > 0 && stops[stops.length - 1].leaveMinute > request.endMinute;
       if (!overEnd) break;
-      let drop = planned.findLastIndex((p) => !p.pin && LIGHT.includes(p.place.category));
+      const droppable = (p: Planned) => !p.pin && !wishedCats.has(p.place.category);
+      let drop = planned.findLastIndex((p) => droppable(p) && LIGHT.includes(p.place.category));
+      if (drop < 0) drop = planned.findLastIndex(droppable);
       if (drop < 0) drop = planned.findLastIndex((p) => !p.pin);
       if (drop < 0) break;
       planned.splice(drop, 1);
@@ -331,7 +349,7 @@ export class RuleBasedRecommender implements CourseRecommender {
         (liked.has(candidate.id) ? LIKED_BONUS : 0) +
         pref.score +
         fit.score -
-        (toHere?.minutes ?? 0) * 0.8 -
+        travelCost(toHere?.minutes ?? 0, mode) -
         toNext * 0.8;
       const why: string[] = [];
       if (toHere) why.push(`${TRAVEL_WORD[toHere.mode]} ${toHere.minutes}분`);
@@ -415,7 +433,7 @@ export class RuleBasedRecommender implements CourseRecommender {
 
 /** 누구나 아는 대표 명소: 같은 조건이면 먼저 고른다 */
 const FLAGSHIPS = [
-  '국립중앙박물관', '리움', '국립현대미술관', '서울시립미술관', '석파정', '서울미술관', '아모레퍼시픽미술관', '대림미술관', '디뮤지엄',
+  '국립중앙박물관', '리움', '리움미술관', '국립현대미술관', '서울시립미술관', '석파정', '서울미술관', '아모레퍼시픽미술관', '대림미술관', '디뮤지엄',
   '그라운드시소', '롯데뮤지엄', '예술의전당', '동대문디자인플라자', '국립민속박물관', '국립고궁박물관', '서울역사박물관', '국립한글박물관',
   '전쟁기념관', '호암미술관', '송은', '아라리오뮤지엄', '경기도미술관', '백남준아트센터', '수원시립미술관', '뮤지엄산', '박서보',
   '롯데월드', '에버랜드', '서울랜드', '아쿠아리움', '서울스카이', 'N서울타워', '서울대공원', '석촌호수', '서울숲', '한강공원', '경복궁',
@@ -473,7 +491,10 @@ export function popularityLabel(place: Place): string {
     ribbonPoints(place) > 0 ? `블루리본 언급 글 ${place.ribbon}` : '',
   ].filter(Boolean).join(' · ');
   if (place.reviewCount === undefined) return [place.pick ? '데이트 명소' : `★${place.rating.toFixed(1)}`, tag].filter(Boolean).join(' · ');
-  return [`후기 ${shortCount(place.reviewCount)}`, tag].filter(Boolean).join(' · ');
+  // 이름이 흔해서 부풀려진 수는 그대로 보여 주지 않는다 (예: '요즘' 39만)
+  const trusted = trustedReviews(place) ?? place.reviewCount;
+  const count = trusted < place.reviewCount ? '' : `후기 ${shortCount(place.reviewCount)}`;
+  return [count, tag].filter(Boolean).join(' · ') || CATEGORY_LABEL[place.category];
 }
 
 function matchesKeyword(place: Place, keywords: string[] | undefined): boolean {
