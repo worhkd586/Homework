@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FallbackPlaceProvider, KakaoPlaceProvider, buzzKey, categoryOf, withBuzz, type KakaoDoc } from './KakaoPlaceProvider';
+import { FallbackPlaceProvider, KakaoPlaceProvider, PlaceServiceError, REQUEST_TIMEOUT_MS, buzzKey, categoryOf, withBuzz, type KakaoDoc } from './KakaoPlaceProvider';
 import { ALL_REGIONS, hashtagsOf } from '../../domain/regions';
 import { MockPlaceProvider } from './MockPlaceProvider';
 import { StraightLineRouteProvider } from './StraightLineRouteProvider';
@@ -189,5 +189,55 @@ describe('hashtag hot spots (블로그 글로 대신)', () => {
     const [a] = withBuzz([p('정지영커피로스터즈 행궁점')], [{ tag: '행궁동', posts: [], ribbon: ['행궁동 블루리본 정지영커피로스터즈', '블루리본 서베이 정지영커피로스터즈'] }]);
     expect(a.ribbon).toBe(2);
     expect(a.buzz).toBeUndefined();
+  });
+});
+
+describe('장소 서버 실패', () => {
+  const seoul = ALL_REGIONS[0].id;
+
+  it('인터넷이 없으면 network 오류로 알려 준다 (목업으로 바꾸지 않음)', async () => {
+    const offline = vi.fn(async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    const err = await new KakaoPlaceProvider('https://proxy.test', ALL_REGIONS, offline).listPlaces(seoul).catch((e) => e);
+    expect(err).toBeInstanceOf(PlaceServiceError);
+    expect(err.kind).toBe('network');
+  });
+
+  it('서버 500이면 server 오류, 다음에 다시 시도한다', async () => {
+    let fail = true;
+    const flaky = vi.fn(async (url: string) => {
+      if (fail) return new Response('oops', { status: 500 });
+      return fakeProxy()(url);
+    }) as unknown as typeof fetch;
+    const provider = new KakaoPlaceProvider('https://proxy.test', ALL_REGIONS, flaky);
+    const err = await provider.listPlaces(seoul).catch((e) => e);
+    expect(err.kind).toBe('server');
+    fail = false;
+    await expect(provider.listPlaces(seoul)).resolves.toBeInstanceOf(Array);
+  });
+
+  it('응답이 너무 늦으면 기다리지 않고 timeout 오류', async () => {
+    vi.useFakeTimers();
+    try {
+      const hang = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+      ) as unknown as typeof fetch;
+      const task = new KakaoPlaceProvider('https://proxy.test', ALL_REGIONS, hang).listPlaces(seoul).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 10);
+      const err = await task;
+      expect(err.kind).toBe('timeout');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('사진을 못 불러와도 오류 없이 빈 값', async () => {
+    const offline = vi.fn(async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    const provider = new KakaoPlaceProvider('https://proxy.test', ALL_REGIONS, offline);
+    await expect(provider.photosFor('성수 데이트')).resolves.toEqual([]);
   });
 });

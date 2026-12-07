@@ -42,10 +42,12 @@ export default function Photo({ load, loadKey, style, emoji, children, label }: 
     let alive = true;
     setUris([]);
     setIndex(0);
-    load().then((u) => {
-      if (!alive || !u) return;
-      setUris(expand(Array.isArray(u) ? u : [u]));
-    });
+    load()
+      .then((u) => {
+        if (!alive || !u) return;
+        setUris(expand(Array.isArray(u) ? u : [u]));
+      })
+      .catch(() => {}); // 사진이 안 오면 placeholder 그대로
     return () => {
       alive = false;
     };

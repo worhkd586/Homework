@@ -46,10 +46,24 @@ const KEY = 'savedCourses.v1';
 export async function loadSaved(): Promise<SavedCourse[]> {
   try {
     const raw = await AsyncStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as SavedCourse[]) : [];
+    if (!raw) return [];
+    const list: unknown = JSON.parse(raw);
+    // 망가진 항목 하나 때문에 '내 코스' 전체가 안 열리면 안 되니, 모양이 맞는 것만 쓴다
+    return Array.isArray(list) ? list.filter(isSavedCourse) : [];
   } catch {
     return [];
   }
+}
+
+function isSavedCourse(v: unknown): v is SavedCourse {
+  const c = v as SavedCourse | null;
+  return !!c && typeof c.id === 'string' && !!c.course && Array.isArray(c.course.stops) && !!c.course.request;
+}
+
+/** 불러오기 전에 저장한 것(앱을 켜자마자 저장)과 원래 있던 것을 합친다. 같은 id면 지금 것이 이긴다 */
+export function mergeSaved(current: SavedCourse[], stored: SavedCourse[]): SavedCourse[] {
+  const have = new Set(current.map((s) => s.id));
+  return [...current, ...stored.filter((s) => !have.has(s.id))];
 }
 
 export async function writeSaved(list: SavedCourse[]): Promise<void> {

@@ -22,6 +22,20 @@ export interface KakaoDoc {
   recent_count?: number;
 }
 
+/** 요청 하나를 기다리는 최대 시간 */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/** 장소 서버 실패 종류 (화면에 보여 줄 안내를 고르는 데 쓴다) */
+export class PlaceServiceError extends Error {
+  constructor(
+    readonly kind: 'network' | 'timeout' | 'server' | 'request',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PlaceServiceError';
+  }
+}
+
 /** 프록시 응답 모양이 바뀔 때마다 올린다 (캐시 무효화) */
 const PROXY_VERSION = '4';
 
@@ -162,9 +176,20 @@ export class KakaoPlaceProvider implements PlaceProvider {
   private async getJson<T>(path: string, params: Record<string, string>): Promise<T> {
     // v: 프록시가 바뀌면 올린다. 예전 프록시의 캐시(하루)를 안 쓰게 하려고.
     const url = `${this.proxyUrl.replace(/\/$/, '')}${path}?${new URLSearchParams({ ...params, v: PROXY_VERSION })}`;
-    const res = await this.fetchImpl(url);
-    if (!res.ok) throw new Error(`장소 서버 오류 (${res.status})`);
-    return (await res.json()) as T;
+    // 신호가 약한 곳에서 요청이 끝없이 매달려 있지 않게 시간 제한을 둔다
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : undefined;
+    try {
+      const res = await this.fetchImpl(url, controller ? { signal: controller.signal } : undefined);
+      if (!res.ok) throw new PlaceServiceError(res.status >= 500 ? 'server' : 'request', `장소 서버 오류 (${res.status})`);
+      return (await res.json()) as T;
+    } catch (e) {
+      if (e instanceof PlaceServiceError) throw e;
+      if (controller?.signal.aborted) throw new PlaceServiceError('timeout', '장소 서버 응답이 너무 늦어요');
+      throw new PlaceServiceError('network', '인터넷에 연결할 수 없어요');
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   private async get(path: string, params: Record<string, string>): Promise<KakaoDoc[]> {

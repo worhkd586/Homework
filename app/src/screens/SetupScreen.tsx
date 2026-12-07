@@ -5,10 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Course, PinnedPlace, Place, Region, TimeSlotId, TravelChoice } from '../domain/types';
 import { BUDGETS, VIBES, type CoursePrefs } from '../domain/prefs';
 import { recommendOptions, suggestRegion } from '../services/recommend/courseOptions';
-import { placeVerdicts, type SavedCourse } from '../lib/savedCourses';
+import { placeVerdicts, today, type SavedCourse } from '../lib/savedCourses';
 import { ACTIVITY_EXAMPLES, parseActivity, type Activity } from '../domain/activities';
 import { CATEGORY_EMOJI, CATEGORY_LABEL, MIN_RANGE, RANGE_FIRST, RANGE_LAST, TIME_SLOTS, formatDuration, formatMinute, isSlotRange, slotForRange } from '../domain/timeSlots';
-import { placeProvider, recommender } from '../lib/services';
+import { friendlyError, placeProvider, recommender } from '../lib/services';
 import { colors, radius } from '../ui/theme';
 import PlacePhoto from '../ui/PlacePhoto';
 import Segmented from '../ui/Segmented';
@@ -97,7 +97,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
   }
 
   useEffect(() => {
-    placeProvider.listRegions().then(setRegions);
+    placeProvider.listRegions().then(setRegions).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -109,7 +109,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
   useEffect(() => {
     setMustGo(null);
     setPicking(false);
-    if (regionId && regionId !== AUTO) placeProvider.listPlaces(regionId).then(setPlaces);
+    if (regionId && regionId !== AUTO) placeProvider.listPlaces(regionId).then(setPlaces).catch(() => setPlaces([]));
   }, [regionId]);
 
   const filtered = useMemo(() => places.filter((p) => !query || p.name.includes(query) || p.description.includes(query)), [places, query]);
@@ -179,7 +179,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
         region = suggestion.region;
         note = `✨ ${region.name} 추천 · ${suggestion.reason}`;
       }
-      if (!region) return;
+      if (!region) throw new Error('지역을 다시 골라 주세요.');
       // 직접 입력한 것은 카카오에서 그 말로 찾아서 후보에 더한다 (예: '도자기', '요트')
       await Promise.all(activities.filter((a) => a.emoji === '✍️').map((a) => placeProvider.addWishPlaces?.(a.label, region!.id)));
       const options = await recommendOptions(
@@ -187,7 +187,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
         {
           regionId: region.id,
           slotId,
-          date: new Date().toISOString().slice(0, 10),
+          date: today(), // 기기 시간 기준 (UTC로 하면 아침 9시 전엔 어제 날짜가 된다)
           startMinute: range.start,
           endMinute: range.end,
           pins: mustGo ? [mustGo] : [],
@@ -199,9 +199,14 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
         region.name,
         activities,
       );
-      onResult({ options, note });
+      const usable = options.filter((c) => c.stops.length > 0);
+      if (!usable.length) {
+        setError('이 조건에 맞는 곳을 찾지 못했어요. 지역이나 시간을 바꿔서 다시 눌러 주세요.');
+        return;
+      }
+      onResult({ options: usable, note });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(friendlyError(e));
     } finally {
       setLoading(false);
     }
@@ -228,7 +233,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
               const c = item.course;
               const first = c.stops[0];
               return (
-                <Pressable key={item.id} style={styles.savedRow} onPress={() => onOpenSaved(item)}>
+                <Pressable accessibilityRole="button" key={item.id} style={styles.savedRow} onPress={() => onOpenSaved(item)}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.tileTitle} numberOfLines={1}>
                       {c.title}
@@ -245,7 +250,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
                       </Text>
                     )}
                   </View>
-                  <Pressable style={styles.iconButton} onPress={() => onDeleteSaved(item.id)} accessibilityLabel={`${c.title} 삭제`}>
+                  <Pressable accessibilityRole="button" style={styles.iconButton} onPress={() => onDeleteSaved(item.id)} accessibilityLabel={`${c.title} 삭제`}>
                     <Text style={styles.iconButtonText}>✕</Text>
                   </Pressable>
                 </Pressable>
@@ -265,7 +270,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
             onSubmitEditing={addWish}
             returnKeyType="done"
           />
-          <Pressable style={[styles.wishButton, !wish.trim() && styles.wishButtonOff]} onPress={addWish} disabled={!wish.trim()}>
+          <Pressable accessibilityRole="button" style={[styles.wishButton, !wish.trim() && styles.wishButtonOff]} onPress={addWish} disabled={!wish.trim()}>
             <Text style={[styles.buttonTextSmall, !wish.trim() && styles.wishButtonTextOff]}>추가</Text>
           </Pressable>
         </View>
@@ -273,14 +278,14 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           {activities
             .filter((a) => !ACTIVITY_EXAMPLES.some((x) => x.label === a.label))
             .map((a) => (
-              <Pressable key={a.label} style={[styles.chip, styles.chipOn]} onPress={() => toggleActivity(a)} accessibilityLabel={`${a.label} 빼기`} hitSlop={4}>
+              <Pressable accessibilityRole="button" key={a.label} style={[styles.chip, styles.chipOn]} onPress={() => toggleActivity(a)} accessibilityLabel={`${a.label} 빼기`} hitSlop={4}>
                 <Text style={[styles.chipText, styles.chipOnText]}>{a.label} ✕</Text>
               </Pressable>
             ))}
           {ACTIVITY_EXAMPLES.map((a) => {
             const on = activities.some((x) => x.label === a.label);
             return (
-              <Pressable key={a.label} style={[styles.chip, on && styles.chipOn]} onPress={() => toggleActivity(a)} accessibilityState={{ selected: on }} hitSlop={4}>
+              <Pressable accessibilityRole="button" key={a.label} style={[styles.chip, on && styles.chipOn]} onPress={() => toggleActivity(a)} accessibilityState={{ selected: on }} hitSlop={4}>
                 <Text style={[styles.chipText, on && styles.chipOnText]}>{a.label}</Text>
               </Pressable>
             );
@@ -325,7 +330,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           ))}
         </View>
         {(hiddenCount > 0 || allRegions) && (
-          <Pressable style={styles.more} onPress={() => setAllRegions(!allRegions)}>
+          <Pressable accessibilityRole="button" style={styles.more} onPress={() => setAllRegions(!allRegions)}>
             <Text style={styles.moreLink}>{allRegions ? '접기 ▴' : `${group} 더 보기 (${hiddenCount}곳)`}</Text>
           </Pressable>
         )}
@@ -343,7 +348,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
               : `${clock(range.start)} ~ ${clock(range.end)} · ${formatDuration(range.end - range.start)}`}
           </Text>
           {!pickingEnd && (
-            <Pressable style={styles.linkButton} onPress={() => setShowGrid(!showGrid)} hitSlop={6}>
+            <Pressable accessibilityRole="button" style={styles.linkButton} onPress={() => setShowGrid(!showGrid)} hitSlop={6}>
               <Text style={styles.link}>{showGrid ? '접기' : '직접 고르기'}</Text>
             </Pressable>
           )}
@@ -359,7 +364,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
                     const inRange = !pickingEnd && m >= range.start && m <= range.end;
                     const edge = m === range.start || (!pickingEnd && m === range.end);
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         key={m}
                         style={[styles.timeCell, inRange && styles.timeCellIn, edge && styles.timeCellEdge]}
                         onPress={() => pickTime(m)}
@@ -382,7 +387,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           {VIBES.map((v) => {
             const on = prefs.vibe === v.id;
             return (
-              <Pressable key={v.id} style={[styles.chip, on && styles.chipOn]} onPress={() => setPrefs({ ...prefs, vibe: on ? undefined : v.id })} accessibilityState={{ selected: on }} hitSlop={4}>
+              <Pressable accessibilityRole="button" key={v.id} style={[styles.chip, on && styles.chipOn]} onPress={() => setPrefs({ ...prefs, vibe: on ? undefined : v.id })} accessibilityState={{ selected: on }} hitSlop={4}>
                 <Text style={[styles.chipText, on && styles.chipOnText]}>
                   {v.label}
                 </Text>
@@ -392,7 +397,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           {BUDGETS.map((b) => {
             const on = prefs.budget === b.id;
             return (
-              <Pressable key={b.id} style={[styles.chip, on && styles.chipOn]} onPress={() => setPrefs({ ...prefs, budget: on ? undefined : b.id })} accessibilityState={{ selected: on }} hitSlop={4}>
+              <Pressable accessibilityRole="button" key={b.id} style={[styles.chip, on && styles.chipOn]} onPress={() => setPrefs({ ...prefs, budget: on ? undefined : b.id })} accessibilityState={{ selected: on }} hitSlop={4}>
                 <Text style={[styles.chipText, on && styles.chipOnText]}>
                   {b.label}
                 </Text>
@@ -405,7 +410,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           ] as const).map(([id, label]) => {
             const on = prefs.space === id;
             return (
-              <Pressable key={id} style={[styles.chip, on && styles.chipOn]} onPress={() => setPrefs({ ...prefs, space: on ? undefined : id })} accessibilityState={{ selected: on }} hitSlop={4}>
+              <Pressable accessibilityRole="button" key={id} style={[styles.chip, on && styles.chipOn]} onPress={() => setPrefs({ ...prefs, space: on ? undefined : id })} accessibilityState={{ selected: on }} hitSlop={4}>
                 <Text style={[styles.chipText, on && styles.chipOnText]}>{label}</Text>
               </Pressable>
             );
@@ -433,7 +438,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
               <Text style={styles.tileTitle}>
                 {CATEGORY_EMOJI[mustGo.place.category]} {mustGo.place.name}
               </Text>
-              <Pressable hitSlop={12} onPress={() => setMustGo(null)} accessibilityLabel={`${mustGo.place.name} 빼기`}>
+              <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setMustGo(null)} accessibilityLabel={`${mustGo.place.name} 빼기`}>
                 <Text style={styles.muted}>✕</Text>
               </Pressable>
             </View>
@@ -449,7 +454,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
             {mustGo.fixedMinute !== undefined && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
                 {timeOptions.map((m) => (
-                  <Pressable key={m} style={[styles.chip, mustGo.fixedMinute === m && styles.chipOn]} onPress={() => setMustGo({ ...mustGo, fixedMinute: m })}>
+                  <Pressable accessibilityRole="button" key={m} style={[styles.chip, mustGo.fixedMinute === m && styles.chipOn]} onPress={() => setMustGo({ ...mustGo, fixedMinute: m })}>
                     <Text style={[styles.text, mustGo.fixedMinute === m && styles.chipOnText]}>{formatMinute(m)}</Text>
                   </Pressable>
                 ))}
@@ -460,7 +465,7 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
           <View>
             <TextInput style={styles.input} placeholder="장소 이름 검색" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} />
             {filtered.map((p) => (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={p.id}
                 style={styles.placeRow}
                 onPress={() => {
@@ -480,23 +485,20 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
             ))}
           </View>
         ) : (
-          <Pressable style={styles.card} onPress={() => setPicking(true)}>
+          <Pressable accessibilityRole="button" style={styles.card} onPress={() => setPicking(true)}>
             <Text style={[styles.text, { textAlign: 'center' }]}>+ 장소 추가</Text>
           </Pressable>
-        )}
-
-        {error && (
-          <View style={styles.errorBox} accessibilityRole="alert">
-            <Text style={styles.errorTitle}>코스를 만들지 못했어요</Text>
-            <Text style={styles.errorText}>잠시 후 다시 눌러 주세요. 계속 안 되면 지역이나 시간을 바꿔 보세요.</Text>
-            <Text style={styles.errorDetail} numberOfLines={2}>
-              {error}
-            </Text>
-          </View>
         )}
       </ScrollView>
 
       <SafeAreaView edges={['bottom']} style={styles.footer}>
+        {/* 오류는 버튼 바로 위에: 스크롤 맨 아래에 두면 버튼을 누른 사람이 못 본다 */}
+        {error && (
+          <View style={styles.errorBox} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            <Text style={styles.errorTitle}>코스를 만들지 못했어요</Text>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        )}
         <Pressable style={[styles.button, !ready && !loading && styles.buttonOff]} disabled={!ready} onPress={makeCourses} accessibilityRole="button" accessibilityState={{ disabled: !ready, busy: loading }}>
           {loading ? (
             <View style={styles.loadingRow}>
@@ -565,10 +567,9 @@ const styles = StyleSheet.create({
   chevron: { color: colors.muted, fontSize: 22, lineHeight: 24 },
   iconButton: { width: 44, height: 44, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
   iconButtonText: { color: colors.muted, fontSize: 15 },
-  errorBox: { marginTop: 24, padding: 14, borderRadius: radius.card, backgroundColor: colors.pink },
+  errorBox: { marginBottom: 10, padding: 14, borderRadius: radius.card, backgroundColor: colors.pink },
   errorTitle: { color: colors.onPink, fontSize: 15, fontWeight: '800' },
   errorText: { color: colors.onPink, fontSize: 14, marginTop: 4, lineHeight: 20 },
-  errorDetail: { color: colors.muted, fontSize: 12, marginTop: 6 },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   buttonTextOff: { color: '#ffffff' },
   buttonTextSmall: { color: colors.onAccent, fontSize: 15, fontWeight: '700' },
