@@ -598,6 +598,10 @@ export function bestOrder(
       if (prev && place) total += move * 0.6;
       clock += move;
       const stay = itemStay(it);
+      if (place && !isOpenDuring(place, clock, clock + minStay(stay)) && place.openMinute > clock && place.openMinute - clock <= 120) {
+        total += (place.openMinute - clock) * 0.3; // 기다리는 시간은 조금만 감점
+        clock = place.openMinute;
+      }
       if (place && !isOpenDuring(place, clock, clock + minStay(stay))) total += 100;
       if (cat === 'restaurant' && !MEAL_TIMES.some(([a, b]) => clock >= a && clock <= b)) total += 30;
       if (cat === 'bar' && clock < 18 * 60) total += 40;
@@ -650,6 +654,10 @@ function schedule(planned: Planned[], legs: CourseLeg[], req: CourseRequest, war
         });
       }
       arrive = fixed;
+    } else if (pin && !isOpenDuring(place, arrive, arrive + minStay(stayOf(place)))) {
+      // 꼭 갈 곳이 아직 안 열었으면 (예: 18시에 여는 바) 여는 시각까지 기다렸다 간다 (2시간 안쪽이면)
+      const opens = ceilStep(place.openMinute);
+      if (opens > arrive && opens - arrive <= 120) arrive = opens;
     }
 
     let stay = roundStep(stayOf(place));
