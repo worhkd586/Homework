@@ -385,15 +385,17 @@ export class RuleBasedRecommender implements CourseRecommender {
     return out.sort((a, b) => b.score - a.score).slice(0, options.limit ?? 30);
   }
 
-  async insertStop(course: Course, index: number, place?: Place, avoidIds: string[] = []): Promise<Course> {
+  async insertStop(course: Course, index: number, place?: Place, avoidIds: string[] = [], category?: PlaceCategory): Promise<Course> {
     const planned = toPlanned(course);
     const at = Math.max(0, Math.min(index, planned.length));
     if (place) {
       planned.splice(at, 0, { place, pin: { place }, reason: '직접 추가한 곳' });
     } else {
-      const [best] = await this.suggestStops(course, at, { avoidIds, limit: 1 });
+      // 알아서 골라줘: 종류를 골랐으면 그 종류 안에서만 고른다
+      const [best] = await this.suggestStops(course, at, { avoidIds, category, limit: 1 });
       if (!best) {
-        return { ...course, warnings: [...course.warnings, { kind: 'unfilled', message: '그 시간에 열려 있는 추천 장소를 찾지 못했어요.' }] };
+        const what = category ? `${CATEGORY_LABEL[category]} 장소` : '추천 장소';
+        return { ...course, warnings: [...course.warnings, { kind: 'unfilled', message: `그 시간에 열려 있는 ${what}를 찾지 못했어요.` }] };
       }
       planned.splice(at, 0, { place: best.place, reason: `추천 · ${CATEGORY_LABEL[best.place.category]} · ${best.reason}` });
     }
@@ -405,9 +407,9 @@ export class RuleBasedRecommender implements CourseRecommender {
     return this.reschedule(course, planned);
   }
 
-  async replaceStop(course: Course, index: number, place?: Place): Promise<Course> {
+  async replaceStop(course: Course, index: number, place?: Place, category?: PlaceCategory): Promise<Course> {
     const without = await this.removeStop(course, index);
-    const replaced = await this.insertStop(without, index, place, course.stops[index] ? [course.stops[index].place.id] : []);
+    const replaced = await this.insertStop(without, index, place, course.stops[index] ? [course.stops[index].place.id] : [], category);
     // 바꾼 자리가 원래 시간 고정이었다면 같은 시각을 유지한다
     const old = course.stops[index];
     return old?.fixedTime ? this.setStopTime(replaced, index, old.arriveMinute) : replaced;

@@ -186,6 +186,17 @@ describe('editing a planned course', () => {
     expect(picked.stops[0].place.id).toBe(cafe.id);
   });
 
+  it('알아서 골라줘 with a category picks only that kind', async () => {
+    const course = await recommender.recommend(base());
+    const idx = course.stops.findIndex((s) => s.place.category !== 'cafe');
+    const swapped = await recommender.replaceStop(course, idx, undefined, 'cafe');
+    expect(swapped.stops[idx].place.category).toBe('cafe');
+    expect(swapped.stops[idx].place.id).not.toBe(course.stops[idx].place.id);
+    const added = await recommender.insertStop(course, course.stops.length, undefined, [], 'walk');
+    expect(added.stops).toHaveLength(course.stops.length + 1);
+    expect(added.stops[added.stops.length - 1].place.category).toBe('walk');
+  });
+
   it('fixes a stop to a new 30-minute time and keeps the order by time', async () => {
     const course = await recommender.recommend(base());
     const last = course.stops.length - 1;
