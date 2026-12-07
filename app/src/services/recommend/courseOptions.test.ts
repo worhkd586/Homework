@@ -184,3 +184,24 @@ describe('options never share a place', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
+
+describe('several must-visit places in every option', () => {
+  it('puts all pins into each course option without duplicates', async () => {
+    const { PLACES } = await import('../places/mockData');
+    const pick = (n: string) => PLACES.find((p) => p.name === n)!;
+    const pins = [{ place: pick('구름 디저트') }, { place: pick('성수 화로구이'), fixedMinute: 18 * 60 }, { place: pick('서울숲 산책길') }];
+    const options = await recommendOptions(
+      recommender,
+      { regionId: 'seongsu', slotId: 'afternoon', date: '2026-11-21', startMinute: 13 * 60, endMinute: 21 * 60, pins },
+      undefined,
+      '성수',
+    );
+    expect(options.length).toBeGreaterThan(0);
+    for (const c of options) {
+      for (let i = 1; i < c.stops.length; i++) expect(c.stops[i].arriveMinute).toBeGreaterThanOrEqual(c.stops[i - 1].leaveMinute);
+      expect(c.warnings.filter((w) => w.kind === 'tight')).toEqual([]);
+      for (const p of pins) expect(c.stops.filter((s) => s.place.id === p.place.id)).toHaveLength(1);
+      expect(c.stops.find((s) => s.place.name === '성수 화로구이')!.arriveMinute).toBe(18 * 60);
+    }
+  });
+});
