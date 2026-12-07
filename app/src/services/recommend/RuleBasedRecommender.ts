@@ -154,7 +154,7 @@ export class RuleBasedRecommender implements CourseRecommender {
       if (drop < 0) break;
       const gone = items[drop];
       if (pinOverflow && gone.kind === 'fill' && gone.category === 'restaurant' && !warnings.some((w) => w.kind === 'dropped')) {
-        warnings.push({ kind: 'dropped', message: '꼭 갈 곳을 모두 넣느라 식사 자리가 빠졌어요. 한 곳을 빼거나 시간을 늘려 보세요.' });
+        warnings.push({ kind: 'dropped', message: '식사 자리가 빠졌어요. 꼭 갈 곳을 하나 빼거나 시간을 늘려 보세요.' });
       }
       items = items.filter((_, i) => i !== drop);
       segments = distribute(items, fixedPins, request.startMinute, request.endMinute);
@@ -600,6 +600,10 @@ export function bestOrder(
       if (prev && place) total += move * 0.6;
       clock += move;
       const stay = itemStay(it);
+      if (place && !isOpenDuring(place, clock, clock + minStay(stay)) && place.openMinute > clock && place.openMinute - clock <= 120) {
+        total += (place.openMinute - clock) * 0.3; // 기다리는 시간은 조금만 감점
+        clock = place.openMinute;
+      }
       if (place && !isOpenDuring(place, clock, clock + minStay(stay))) total += 100;
       if (cat === 'restaurant' && !MEAL_TIMES.some(([a, b]) => clock >= a && clock <= b)) total += 30;
       if (cat === 'bar' && clock < 18 * 60) total += 40;
@@ -652,6 +656,10 @@ function schedule(planned: Planned[], legs: CourseLeg[], req: CourseRequest, war
         });
       }
       arrive = fixed;
+    } else if (pin && !isOpenDuring(place, arrive, arrive + minStay(stayOf(place)))) {
+      // 꼭 갈 곳이 아직 안 열었으면 (예: 18시에 여는 바) 여는 시각까지 기다렸다 간다 (2시간 안쪽이면)
+      const opens = ceilStep(place.openMinute);
+      if (opens > arrive && opens - arrive <= 120) arrive = opens;
     }
 
     let stay = roundStep(stayOf(place));

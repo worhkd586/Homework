@@ -410,3 +410,16 @@ describe('too many must-visit places', () => {
     if (!course.stops.some((s) => s.place.category === 'restaurant')) expect(course.warnings.some((w) => w.kind === 'dropped')).toBe(true);
   });
 });
+
+describe('must-visit place that opens later', () => {
+  it('waits for a bar to open instead of arriving while it is closed', async () => {
+    const recommender = new RuleBasedRecommender(new MockPlaceProvider(), new StraightLineRouteProvider());
+    const course = await recommender.recommend({
+      regionId: 'seongsu', slotId: 'afternoon', date: '2026-11-21', startMinute: 12 * 60, endMinute: 21 * 60, preferences: [],
+      pins: [{ place: byName('향수 공방 성수'), fixedMinute: 15 * 60 }, { place: byName('언더스탠드 와인바') }, { place: byName('서울숲 산책길') }],
+    });
+    const bar = course.stops.find((s) => s.place.name === '언더스탠드 와인바')!;
+    expect(bar.arriveMinute).toBeGreaterThanOrEqual(18 * 60);
+    expect(course.warnings.filter((w) => w.kind === 'closed')).toEqual([]);
+  });
+});
