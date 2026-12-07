@@ -206,7 +206,7 @@ export default function ResultScreen({ options, note, selected, isSaved, log, on
 
         {course.warnings.map((w, i) => (
           <View key={i} style={styles.warning}>
-            <Text style={styles.warningText}>⚠️ {w.message}</Text>
+            <Text style={styles.warningText}>{w.message}</Text>
           </View>
         ))}
 

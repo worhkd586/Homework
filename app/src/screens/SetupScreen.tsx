@@ -440,59 +440,67 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
         <Text style={styles.h2}>
           꼭 갈 곳 <Text style={styles.optional}>선택</Text>
         </Text>
+        {!!regionId && regionId !== AUTO && <Text style={[styles.small, { marginTop: -4, marginBottom: 10 }]}>시간을 안 정한 곳은 동선에 맞춰 순서를 정해요.</Text>}
         {!regionId || regionId === AUTO ? (
           <Text style={styles.muted}>{regionId === AUTO ? '지역을 직접 고르면 꼭 갈 곳을 넣을 수 있어요.' : '지역을 먼저 골라 주세요.'}</Text>
         ) : (
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 8 }}>
             {mustGos.map((pin, n) => {
               const taken = new Set(mustGos.filter((m) => m !== pin && m.fixedMinute !== undefined).map((m) => m.fixedMinute));
               const firstFree = timeOptions.find((m, k) => k >= Math.min(4, timeOptions.length - 1) && !taken.has(m)) ?? timeOptions.find((m) => !taken.has(m));
               return (
-                <View key={pin.place.id} style={[styles.card, styles.selected]}>
-                  <View style={styles.between}>
+                <View key={pin.place.id} style={styles.pinCard}>
+                  <View style={styles.pinRow}>
+                    {mustGos.length > 1 && <Text style={styles.pinNumber}>{n + 1}</Text>}
+                    <PlacePhoto place={pin.place} size={40} />
                     <Text style={[styles.tileTitle, { flex: 1 }]} numberOfLines={1}>
-                      {mustGos.length > 1 ? `${n + 1}. ` : ''}
-                      {CATEGORY_EMOJI[pin.place.category]} {pin.place.name}
+                      {pin.place.name}
                     </Text>
-                    <Pressable accessibilityRole="button" hitSlop={12} onPress={() => updatePin(pin.place.id, null)} accessibilityLabel={`${pin.place.name} 빼기`}>
-                      <Text style={styles.muted}>✕</Text>
+                    <Pressable accessibilityRole="button" style={styles.iconButton} onPress={() => updatePin(pin.place.id, null)} accessibilityLabel={`${pin.place.name} 빼기`}>
+                      <Text style={styles.iconButtonText}>✕</Text>
                     </Pressable>
                   </View>
-                  <View style={[styles.between, { marginTop: 12 }]}>
-                    <Text style={styles.text}>시간이 정해져 있어요 (예약 등)</Text>
+                  <View style={styles.between}>
+                    <Text style={styles.pinSwitchLabel}>시간 정해짐 (예약 등)</Text>
                     <Switch
                       value={pin.fixedMinute !== undefined}
                       onValueChange={(on) => updatePin(pin.place.id, { place: pin.place, fixedMinute: on ? firstFree : undefined })}
                       trackColor={{ true: colors.accent, false: colors.line }}
                       thumbColor={colors.onAccent}
-                      accessibilityLabel={`${pin.place.name} 시간 고정`}
+                      {...({ activeThumbColor: colors.onAccent } as object)}
+                      accessibilityLabel={`${pin.place.name} 시간 정해짐`}
                     />
                   </View>
                   {pin.fixedMinute !== undefined && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                      {timeOptions.map((m) => (
-                        <Pressable
-                          accessibilityRole="button"
-                          key={m}
-                          disabled={taken.has(m)}
-                          style={[styles.chip, pin.fixedMinute === m && styles.chipOn, taken.has(m) && { opacity: 0.35 }]}
-                          onPress={() => updatePin(pin.place.id, { ...pin, fixedMinute: m })}
-                        >
-                          <Text style={[styles.text, pin.fixedMinute === m && styles.chipOnText]}>{formatMinute(m)}</Text>
-                        </Pressable>
-                      ))}
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pinTimes} contentContainerStyle={styles.pinTimesContent}>
+                      {timeOptions.map((m) => {
+                        const off = taken.has(m);
+                        const on = pin.fixedMinute === m;
+                        return (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ disabled: off, selected: on }}
+                            key={m}
+                            hitSlop={4}
+                            disabled={off}
+                            style={[styles.chip, on && styles.chipOn, off && { borderColor: colors.line }]}
+                            onPress={() => updatePin(pin.place.id, { ...pin, fixedMinute: m })}
+                          >
+                            <Text style={[styles.text, on && styles.chipOnText, off && { color: colors.disabled }]}>{formatMinute(m)}</Text>
+                          </Pressable>
+                        );
+                      })}
                     </ScrollView>
                   )}
                 </View>
               );
             })}
-            {mustGos.length > 1 && <Text style={styles.small}>시간을 안 정한 곳은 영업시간·식사 시각·동선에 맞춰 순서를 정해요.</Text>}
             {picking ? (
               <View>
                 <View style={styles.between}>
                   <TextInput style={[styles.input, { flex: 1 }]} placeholder="장소 이름 검색" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} autoFocus />
-                  <Pressable accessibilityRole="button" hitSlop={12} style={{ paddingLeft: 12 }} onPress={() => { setPicking(false); setQuery(''); }}>
-                    <Text style={styles.muted}>닫기</Text>
+                  <Pressable accessibilityRole="button" style={styles.closeLink} onPress={() => { setPicking(false); setQuery(''); }}>
+                    <Text style={styles.link}>닫기</Text>
                   </Pressable>
                 </View>
                 {filtered.map((p) => (
@@ -517,11 +525,9 @@ export default function SetupScreen({ saved, hasCurrent, onResume, onOpenSaved, 
               </View>
             ) : mustGos.length < MAX_MUST_GO ? (
               <Pressable accessibilityRole="button" style={styles.card} onPress={() => setPicking(true)}>
-                <Text style={[styles.text, { textAlign: 'center' }]}>{mustGos.length ? '+ 한 곳 더 추가' : '+ 장소 추가'}</Text>
+                <Text style={[styles.text, { textAlign: 'center' }]}>{mustGos.length ? `+ 한 곳 더 추가 (${mustGos.length}/${MAX_MUST_GO})` : '+ 장소 추가'}</Text>
               </Pressable>
-            ) : (
-              <Text style={styles.small}>꼭 갈 곳은 {MAX_MUST_GO}곳까지 넣을 수 있어요.</Text>
-            )}
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -602,6 +608,13 @@ const styles = StyleSheet.create({
   chevron: { color: colors.muted, fontSize: 22, lineHeight: 24 },
   iconButton: { width: 44, height: 44, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
   iconButtonText: { color: colors.muted, fontSize: 15 },
+  pinCard: { padding: 14, gap: 8, borderRadius: radius.card, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line },
+  pinRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pinNumber: { color: colors.muted, fontSize: 14, fontWeight: '700', minWidth: 10 },
+  pinSwitchLabel: { color: colors.muted, fontSize: 14 },
+  pinTimes: { marginHorizontal: -14 },
+  pinTimesContent: { paddingHorizontal: 14, gap: 6 },
+  closeLink: { minHeight: 44, paddingLeft: 12, justifyContent: 'center' },
   errorBox: { marginBottom: 10, padding: 14, borderRadius: radius.card, backgroundColor: colors.pink },
   errorTitle: { color: colors.onPink, fontSize: 15, fontWeight: '800' },
   errorText: { color: colors.onPink, fontSize: 14, marginTop: 4, lineHeight: 20 },

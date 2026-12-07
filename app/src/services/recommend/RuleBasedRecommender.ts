@@ -154,7 +154,7 @@ export class RuleBasedRecommender implements CourseRecommender {
       if (drop < 0) break;
       const gone = items[drop];
       if (pinOverflow && gone.kind === 'fill' && gone.category === 'restaurant' && !warnings.some((w) => w.kind === 'dropped')) {
-        warnings.push({ kind: 'dropped', message: '꼭 갈 곳을 모두 넣느라 식사 자리가 빠졌어요. 한 곳을 빼거나 시간을 늘려 보세요.' });
+        warnings.push({ kind: 'dropped', message: '식사 자리가 빠졌어요. 꼭 갈 곳을 하나 빼거나 시간을 늘려 보세요.' });
       }
       items = items.filter((_, i) => i !== drop);
       segments = distribute(items, fixedPins, request.startMinute, request.endMinute);
